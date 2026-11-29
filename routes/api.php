@@ -1,32 +1,57 @@
 <?php
 /**
  * API 接口路由
- * 格式：'METHOD /path/{param}' => [控制器类, 方法名]
- * JSON 返回结构：{ code: 0, msg: "ok", data: {...} }
+ * 格式：'METHOD /path/{param}' => [控制器类, 方法名, 权限标识]
+ * 权限标识：public-免登录；auth-仅需登录；其余为角色权限标识（overview/process/video/message/export/user/site）
+ * JSON 返回结构：{ code: 0, msg: "ok", data: {...} }（401/403 时 code 与 HTTP 状态码一致）
  */
 return [
+    // 认证（登录 / 刷新 / 退出 / 个人信息）
+    'POST /api/auth/login'            => [AuthApiController::class, 'login', 'public'],
+    'POST /api/auth/refresh'          => [AuthApiController::class, 'refresh', 'public'],
+    'POST /api/auth/logout'           => [AuthApiController::class, 'logout', 'auth'],
+    'GET  /api/auth/profile'          => [AuthApiController::class, 'profile', 'auth'],
+
     // 统计
-    'GET  /api/stats/overview'        => [StatController::class, 'overview'],
-    'GET  /api/stats/process-status'  => [StatController::class, 'processStatus'],
-    'GET  /api/stats/report-trend'    => [StatController::class, 'reportTrend'],
+    'GET  /api/stats/overview'        => [StatController::class, 'overview', 'overview'],
+    'GET  /api/stats/process-status'  => [StatController::class, 'processStatus', 'overview'],
+    'GET  /api/stats/report-trend'    => [StatController::class, 'reportTrend', 'overview'],
 
     // 视频
-    'GET  /api/camera/list'           => [CameraController::class, 'list'],
-    'GET  /api/camera/{id}/channel'   => [CameraController::class, 'channels'],
+    'GET  /api/camera/list'           => [CameraController::class, 'list', 'video'],
+    'GET  /api/camera/{id}/channel'   => [CameraController::class, 'channels', 'video'],
 
     // 工序台账
-    'GET  /api/process/list'          => [ProcessController::class, 'list'],
-    'GET  /api/process/export'        => [ProcessController::class, 'export'],
+    'GET  /api/process/list'          => [ProcessController::class, 'list', 'process'],
+    'GET  /api/process/export'        => [ProcessController::class, 'export', 'export'],
 
     // 报验
-    'POST /api/report/add'            => [ProcessController::class, 'addReport'],
+    'POST /api/report/add'            => [ProcessController::class, 'addReport', 'process'],
 
     // 底部 Tab 数据
-    'GET  /api/worker/list'           => [DataController::class, 'workerList'],
-    'GET  /api/report/list'           => [DataController::class, 'reportList'],
-    'GET  /api/alarm/list'            => [DataController::class, 'alarmList'],
+    'GET  /api/worker/list'           => [DataController::class, 'workerList', 'process'],
+    'GET  /api/report/list'           => [DataController::class, 'reportList', 'process'],
+    'GET  /api/alarm/list'            => [DataController::class, 'alarmList', 'process'],
 
     // 消息
-    'GET  /api/message/list'          => [DataController::class, 'messageList'],
-    'POST /api/message/read'          => [DataController::class, 'messageRead'],
+    'GET  /api/message/list'          => [DataController::class, 'messageList', 'message'],
+    'POST /api/message/read'          => [DataController::class, 'messageRead', 'message'],
+
+    // 用户中心：用户管理 / 个人信息
+    'GET  /api/user/list'             => [UserController::class, 'list', 'user'],
+    'GET  /api/user/detail'           => [UserController::class, 'detail', 'user'],
+    'POST /api/user/add'              => [UserController::class, 'add', 'user'],
+    'POST /api/user/update'           => [UserController::class, 'update', 'user'],
+    'POST /api/user/delete'           => [UserController::class, 'delete', 'user'],
+    'POST /api/user/profile'          => [UserController::class, 'profile', 'auth'],
+
+    // 用户中心：角色权限配置
+    'GET  /api/role/list'             => [UserController::class, 'roleList', 'user'],
+    'POST /api/role/save'             => [UserController::class, 'roleSave', 'user'],
+    'POST /api/role/delete'           => [UserController::class, 'roleDelete', 'user'],
+
+    // 站点管理
+    'GET  /api/site/config'           => [SiteController::class, 'config', 'public'],
+    'POST /api/site/config'           => [SiteController::class, 'save', 'site'],
+    'POST /api/site/logo'             => [SiteController::class, 'uploadLogo', 'site'],
 ];

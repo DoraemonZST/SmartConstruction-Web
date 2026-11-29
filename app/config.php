@@ -17,13 +17,15 @@ return [
         'charset' => 'utf8mb4',
     ],
 
-    // 顶部一级导航（当前项高亮由路由 key 判断）
+    // 顶部一级导航（当前项高亮由路由 key 判断；key 同时作为权限标识）
     'menus' => [
         ['key' => 'overview', 'name' => '总览',     'url' => '/overview'],
         ['key' => 'process',  'name' => '工序台账', 'url' => '/process'],
         ['key' => 'video',    'name' => '视频监视', 'url' => '/video'],
         ['key' => 'message',  'name' => '消息中心', 'url' => '/message'],
         ['key' => 'export',   'name' => '资料导出', 'url' => '/export'],
+        ['key' => 'user',     'name' => '用户中心', 'url' => '/user'],
+        ['key' => 'site',     'name' => '站点管理', 'url' => '/site'],
     ],
 
     // 工序状态映射：key=数据库 status 值

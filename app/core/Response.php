@@ -25,4 +25,23 @@ class Response
     {
         self::json(null, $code, $msg);
     }
+
+    /**
+     * 401 未授权（未登录 / Token 无效或已过期）
+     * 同时设置真实 HTTP 状态码，便于小程序端拦截器识别
+     */
+    public static function unauthorized(string $msg = '未登录或登录已过期'): void
+    {
+        http_response_code(401);
+        self::json(null, 401, $msg);
+    }
+
+    /**
+     * 403 无权限（已登录但角色权限不足）
+     */
+    public static function forbidden(string $msg = '无权限访问'): void
+    {
+        http_response_code(403);
+        self::json(null, 403, $msg);
+    }
 }

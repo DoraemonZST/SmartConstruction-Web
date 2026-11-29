@@ -11,6 +11,15 @@ return [
     'GET  /message'   => [PageController::class, 'message'],
     'GET  /export'    => [PageController::class, 'export'],
 
+    // 横幅下方独立模块（无侧边栏）
+    'GET  /acoustic'      => [PageController::class, 'acoustic'],
+    'GET  /detect'        => [PageController::class, 'detect'],
+    'GET  /issue-export'  => [PageController::class, 'issueExport'],
+
+    // 用户中心 / 站点管理
+    'GET  /user'      => [PageController::class, 'user'],
+    'GET  /site'      => [PageController::class, 'site'],
+
     // 登录认证
     'GET  /login'     => [AuthController::class, 'showLogin'],
     'POST /login'     => [AuthController::class, 'login'],

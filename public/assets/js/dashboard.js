@@ -29,6 +29,13 @@
     setTimeout(function () { el.remove(); }, 2200);
   }
 
+  /** HTML 转义（表格/下拉框输出用户输入时使用） */
+  function esc(str) {
+    return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
   /** 数字滚动动画（countUp），无库时降级为直接赋值 */
   function animateCount(el, value) {
     if (!el) return;
@@ -585,11 +592,492 @@
     });
   });
 
+  /* ================================================================
+   *  用户中心：Tab / 个人信息 / 用户管理 / 权限配置（角色）
+   * ================================================================ */
+  var USER_TABS = { profile: 'utabProfile', users: 'utabUsers', roles: 'utabRoles' };
+  var userState = { page: 1, limit: 10, keyword: '' };
+  var editingUserId = 0;
+  var editingRoleId = 0;
+
+  // Tab 切换（仅用户中心页生效）
+  if ($('utabProfile')) {
+    document.querySelectorAll('.table-tabs .tt').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.table-tabs .tt').forEach(function (b) { b.classList.remove('active'); });
+        this.classList.add('active');
+        Object.keys(USER_TABS).forEach(function (k) {
+          var pane = $(USER_TABS[k]);
+          if (pane) pane.style.display = (k === btn.getAttribute('data-utab')) ? '' : 'none';
+        });
+        renderUserActions(btn.getAttribute('data-utab'));
+        if (btn.getAttribute('data-utab') === 'users') loadUserTable();
+        if (btn.getAttribute('data-utab') === 'roles') loadRoleTable();
+      });
+    });
+    renderUserActions('profile');
+    loadProfile();
+  }
+
+  // 各 Tab 右侧操作按钮
+  function renderUserActions(tab) {
+    var box = $('userTabActions');
+    if (!box) return;
+    if (tab === 'users') {
+      box.innerHTML = '<button class="btn btn-orange" id="btnAddUser">+ 新增用户</button>';
+      $('btnAddUser').addEventListener('click', function () { openUserModal(0); });
+    } else if (tab === 'roles') {
+      box.innerHTML = '<button class="btn btn-orange" id="btnAddRole">+ 新增角色</button>';
+      $('btnAddRole').addEventListener('click', function () { openRoleModal(0); });
+    } else {
+      box.innerHTML = '';
+    }
+  }
+
+  /* ---------- 个人信息 ---------- */
+  function loadProfile() {
+    if (!window.CURRENT_USER || !$('pfUsername')) return;
+    api('/api/user/detail?id=' + window.CURRENT_USER.id).then(function (res) {
+      if (!res) return;
+      $('pfUsername').value = res.username || '';
+      $('pfRealname').value = res.realname || '';
+      $('pfPhone').value = res.phone || '';
+      $('pfEmail').value = res.email || '';
+    });
+  }
+
+  var pfSaveBtn = $('pfSaveBtn');
+  if (pfSaveBtn) {
+    pfSaveBtn.addEventListener('click', function () {
+      var newPwd = $('pfNewPwd').value;
+      if (newPwd && newPwd !== $('pfNewPwd2').value) { toast('两次输入的新密码不一致'); return; }
+      api('/api/user/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: window.CURRENT_USER.id,
+          realname: $('pfRealname').value,
+          phone: $('pfPhone').value,
+          email: $('pfEmail').value,
+          old_password: $('pfOldPwd').value,
+          new_password: newPwd
+        })
+      }).then(function () {
+        toast('个人信息已保存');
+        $('pfOldPwd').value = '';
+        $('pfNewPwd').value = '';
+        $('pfNewPwd2').value = '';
+      });
+    });
+  }
+
+  /* ---------- 用户管理 ---------- */
+  function loadUserTable() {
+    var tbody = $('userTableBody');
+    if (!tbody) return;
+    api('/api/user/list?page=' + userState.page + '&limit=' + userState.limit + '&keyword=' + encodeURIComponent(userState.keyword)).then(function (res) {
+      var list = res.list || [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="9" class="empty">暂无用户</td></tr>';
+      } else {
+        tbody.innerHTML = list.map(function (r, i) {
+          return '<tr>' +
+            '<td>' + (userState.page - 1) * userState.limit + i + 1 + '</td>' +
+            '<td>' + esc(r.username) + '</td>' +
+            '<td>' + esc(r.realname) + '</td>' +
+            '<td>' + esc(r.phone) + '</td>' +
+            '<td>' + esc(r.email) + '</td>' +
+            '<td>' + esc(r.role_name) + '</td>' +
+            '<td><span class="st ' + (r.status ? 'st-green' : 'st-gray') + '">' + r.status_text + '</span></td>' +
+            '<td>' + r.created_at + '</td>' +
+            '<td class="row-actions">' +
+            '<button class="btn btn-sm" data-edit-user="' + r.id + '">编辑</button>' +
+            (r.username === 'admin' ? '' : '<button class="btn btn-sm btn-danger" data-del-user="' + r.id + '">删除</button>') +
+            '</td></tr>';
+        }).join('');
+        tbody.querySelectorAll('[data-edit-user]').forEach(function (b) {
+          b.addEventListener('click', function () { openUserModal(parseInt(b.getAttribute('data-edit-user'))); });
+        });
+        tbody.querySelectorAll('[data-del-user]').forEach(function (b) {
+          b.addEventListener('click', function () { delUser(parseInt(b.getAttribute('data-del-user'))); });
+        });
+      }
+      renderUserPagination(res.page, Math.ceil(res.total / res.limit));
+    });
+  }
+
+  function renderUserPagination(page, pages) {
+    var box = $('userPagination');
+    if (!box) return;
+    box.innerHTML = pages <= 1 ? '' :
+      '<button class="pg-btn" id="ugPrev"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<span>第 ' + page + ' 页</span>' +
+      '<button class="pg-btn" id="ugNext"' + (page >= pages ? ' disabled' : '') + '>下一页</button>';
+    $('ugPrev').addEventListener('click', function () {
+      if (userState.page > 1) { userState.page--; loadUserTable(); }
+    });
+    $('ugNext').addEventListener('click', function () {
+      if (userState.page < pages) { userState.page++; loadUserTable(); }
+    });
+  }
+
+  function openUserModal(id) {
+    editingUserId = id;
+    $('userModalTitle').textContent = id > 0 ? '编辑用户' : '新增用户';
+    $('umUsername').disabled = id > 0;
+    $('umPassword').placeholder = id > 0 ? '留空则不修改密码' : '不少于 6 位';
+    api('/api/role/list').then(function (res) {
+      $('umRole').innerHTML = '<option value="0">无角色</option>' +
+        (res.list || []).map(function (r) {
+          return '<option value="' + r.id + '">' + esc(r.name) + '</option>';
+        }).join('');
+      if (id > 0) {
+        api('/api/user/detail?id=' + id).then(function (d) {
+          $('umUsername').value = d.username;
+          $('umRealname').value = d.realname;
+          $('umPhone').value = d.phone;
+          $('umEmail').value = d.email;
+          $('umRole').value = d.role_id;
+          $('umStatus').value = d.status;
+          $('umPassword').value = '';
+          $('userModal').classList.add('show');
+        });
+      } else {
+        $('umUsername').value = '';
+        $('umPassword').value = '';
+        $('umRealname').value = '';
+        $('umPhone').value = '';
+        $('umEmail').value = '';
+        $('umStatus').value = '1';
+        $('userModal').classList.add('show');
+      }
+    });
+  }
+
+  var userModalSave = $('userModalSave');
+  if (userModalSave) {
+    userModalSave.addEventListener('click', function () {
+      var data = {
+        realname: $('umRealname').value,
+        phone: $('umPhone').value,
+        email: $('umEmail').value,
+        role_id: $('umRole').value,
+        status: $('umStatus').value,
+        password: $('umPassword').value
+      };
+      if (editingUserId > 0) {
+        data.id = editingUserId;
+        api('/api/user/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        }).then(function () {
+          toast('用户已更新');
+          $('userModal').classList.remove('show');
+          loadUserTable();
+        });
+      } else {
+        data.username = $('umUsername').value;
+        api('/api/user/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        }).then(function () {
+          toast('用户已新增');
+          $('userModal').classList.remove('show');
+          loadUserTable();
+        });
+      }
+    });
+  }
+
+  function delUser(id) {
+    if (!window.confirm('确认删除该用户？')) return;
+    api('/api/user/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id })
+    }).then(function () {
+      toast('用户已删除');
+      loadUserTable();
+    });
+  }
+
+  /* ---------- 权限配置（角色管理） ---------- */
+  var PERM_LABELS = {
+    overview: '总览', process: '工序台账', video: '视频监视',
+    message: '消息中心', export: '资料导出', user: '用户中心', site: '站点管理'
+  };
+
+  function loadRoleTable() {
+    var tbody = $('roleTableBody');
+    if (!tbody) return;
+    api('/api/role/list').then(function (res) {
+      var list = res.list || [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">暂无角色</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(function (r, i) {
+        var perms = r.perms.indexOf('*') >= 0 ? '全部权限' :
+          r.perms.map(function (p) { return PERM_LABELS[p] || p; }).join('、') || '无';
+        return '<tr>' +
+          '<td>' + (i + 1) + '</td>' +
+          '<td>' + esc(r.name) + '</td>' +
+          '<td>' + esc(perms) + '</td>' +
+          '<td>' + esc(r.remark) + '</td>' +
+          '<td>' + r.user_count + '</td>' +
+          '<td class="row-actions">' +
+          '<button class="btn btn-sm" data-edit-role="' + r.id + '">编辑</button>' +
+          (r.id === 1 ? '' : '<button class="btn btn-sm btn-danger" data-del-role="' + r.id + '">删除</button>') +
+          '</td></tr>';
+      }).join('');
+      tbody.querySelectorAll('[data-edit-role]').forEach(function (b) {
+        b.addEventListener('click', function () { openRoleModal(parseInt(b.getAttribute('data-edit-role'))); });
+      });
+      tbody.querySelectorAll('[data-del-role]').forEach(function (b) {
+        b.addEventListener('click', function () { delRole(parseInt(b.getAttribute('data-del-role'))); });
+      });
+    });
+  }
+
+  function openRoleModal(id) {
+    editingRoleId = id;
+    $('roleModalTitle').textContent = id > 0 ? '编辑角色' : '新增角色';
+    api('/api/role/list').then(function (res) {
+      var keys = res.keys || [];
+      var role = id > 0 ? (res.list || []).filter(function (r) { return r.id === id; })[0] : null;
+      var perms = role ? role.perms : [];
+      $('rmPerms').innerHTML = keys.map(function (k) {
+        var checked = (perms.indexOf('*') >= 0 || perms.indexOf(k) >= 0) ? 'checked' : '';
+        return '<label class="perm-item"><input type="checkbox" value="' + k + '" ' + checked + '> ' + (PERM_LABELS[k] || k) + '</label>';
+      }).join('');
+      $('rmName').value = role ? role.name : '';
+      $('rmRemark').value = role ? role.remark : '';
+      $('roleModal').classList.add('show');
+    });
+  }
+
+  var roleModalSave = $('roleModalSave');
+  if (roleModalSave) {
+    roleModalSave.addEventListener('click', function () {
+      var perms = [];
+      $('rmPerms').querySelectorAll('input[type=checkbox]:checked').forEach(function (c) {
+        perms.push(c.value);
+      });
+      api('/api/role/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingRoleId,
+          name: $('rmName').value,
+          remark: $('rmRemark').value,
+          permissions: perms.join(',')
+        })
+      }).then(function () {
+        toast('角色已保存');
+        $('roleModal').classList.remove('show');
+        loadRoleTable();
+      });
+    });
+  }
+
+  function delRole(id) {
+    if (!window.confirm('确认删除该角色？')) return;
+    api('/api/role/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id })
+    }).then(function () {
+      toast('角色已删除');
+      loadRoleTable();
+    });
+  }
+
+  /* ================================================================
+   *  站点管理：配置读取 / 保存 / Logo 上传
+   * ================================================================ */
+  function showLogoPreview(url) {
+    var img = $('scLogoPreview'), empty = $('scLogoEmpty');
+    if (!img) return;
+    if (url) {
+      img.src = url;
+      img.style.display = 'inline-block';
+      if (empty) empty.style.display = 'none';
+    } else {
+      img.style.display = 'none';
+      if (empty) empty.style.display = 'inline';
+    }
+  }
+
+  var scSaveBtn = $('scSaveBtn');
+  if (scSaveBtn) {
+    api('/api/site/config').then(function (res) {
+      var map = res.map || {};
+      $('scSiteName').value = map.site_name || '';
+      $('scScreenName').value = map.screen_name || '';
+      $('scIcp').value = map.icp || '';
+      $('scLogo').value = map.logo || '';
+      $('scFooterText').value = map.footer_text || '';
+      $('scTechSupport').value = map.tech_support || '';
+      $('scDetectStreamUrl').value = map.detect_stream_url || '';
+      showLogoPreview(map.logo || '');
+    });
+
+    $('scLogoFile').addEventListener('change', function () {
+      var file = this.files[0];
+      if (!file) return;
+      var fd = new FormData();
+      fd.append('file', file);
+      api('/api/site/logo', { method: 'POST', body: fd }).then(function (data) {
+        $('scLogo').value = data.url;
+        showLogoPreview(data.url);
+        toast('Logo 上传成功');
+      }).catch(function () {});
+    });
+
+    scSaveBtn.addEventListener('click', function () {
+      api('/api/site/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          site_name: $('scSiteName').value,
+          screen_name: $('scScreenName').value,
+          icp: $('scIcp').value,
+          logo: $('scLogo').value,
+          footer_text: $('scFooterText').value,
+          tech_support: $('scTechSupport').value,
+          detect_stream_url: $('scDetectStreamUrl').value
+        })
+      }).then(function () {
+        toast('站点配置已保存，刷新页面后生效');
+      });
+    });
+  }
+
+  /* ===================== 画面检测模块页 ===================== */
+  function initDetect() {
+    var stage = document.querySelector('.detect-stage');
+    if (!stage) return;
+
+    // 1) 渲染视频画面（按流格式：m3u8→hls / flv→flv.js / mp4→原生 / 其余默认 MJPEG <img>）
+    var url = stage.getAttribute('data-stream-url') || '';
+    var player = $('detectPlayer');
+    var lower = url.toLowerCase();
+    var isVideo = lower.indexOf('.m3u8') > -1 || lower.indexOf('.flv') > -1 || lower.indexOf('.mp4') > -1;
+
+    if (isVideo) {
+      var video = document.createElement('video');
+      video.autoplay = true; video.muted = true; video.playsInline = true; video.loop = true;
+      player.appendChild(video);
+      if (lower.indexOf('.flv') > -1 && window.flvjs && flvjs.isSupported()) {
+        var f = flvjs.createPlayer({ type: 'flv', url: url, isLive: true });
+        f.attachMediaElement(video); f.load(); f.play();
+      } else if (lower.indexOf('.m3u8') > -1) {
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = url;
+        } else if (window.Hls && Hls.isSupported()) {
+          var hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
+        } else {
+          video.src = url;
+        }
+      } else {
+        video.src = url;
+      }
+    } else {
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = '检测画面';
+      player.appendChild(img);
+    }
+
+    // 2) 旋转 / 镜像反转 / 复位（左下角按钮）
+    var rot = 0;
+    var flipped = false;
+    function applyRotation() {
+      var media = player.querySelector('img,video');
+      if (!media) return;
+      var parts = [];
+      if (rot) parts.push('rotate(' + rot + 'deg)');
+      if (flipped) parts.push('scaleX(-1)');
+      var isVertical = Math.abs(rot % 180) === 90;
+      if (isVertical) {
+        // 旋转后宽高互换，按舞台尺寸缩放到刚好容纳
+        var sw = stage.clientWidth, sh = stage.clientHeight;
+        var cw = media.offsetWidth, ch = media.offsetHeight;
+        if (cw && ch) {
+          parts.push('scale(' + Math.min(sw / ch, sh / cw) + ')');
+        }
+      }
+      media.style.transform = parts.join(' ');
+    }
+    var rotateBtn = $('detectRotateBtn');
+    if (rotateBtn) {
+      rotateBtn.addEventListener('click', function () {
+        rot = (rot + 90) % 360;
+        applyRotation();
+      });
+    }
+    var rotate180Btn = $('detectRotate180Btn');
+    if (rotate180Btn) {
+      rotate180Btn.addEventListener('click', function () {
+        rot = (rot + 180) % 360;
+        applyRotation();
+      });
+    }
+    var flipBtn = $('detectFlipBtn');
+    if (flipBtn) {
+      flipBtn.addEventListener('click', function () {
+        flipped = !flipped;
+        flipBtn.classList.toggle('active', flipped);
+        applyRotation();
+      });
+    }
+    var resetBtn = $('detectResetBtn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        rot = 0;
+        flipped = false;
+        if (flipBtn) flipBtn.classList.remove('active');
+        applyRotation();
+      });
+    }
+
+    // 3) 检测提示弹窗（右侧）
+    var list = $('detectAlertList');
+    var empty = $('detectAlertEmpty');
+    function pushDetectAlert(item) {
+      if (empty) empty.style.display = 'none';
+      var el = document.createElement('div');
+      el.className = 'detect-alert';
+      el.innerHTML =
+        '<div class="detect-alert-title"><span class="dot"></span>检测到空鼓特征，可能存在空鼓现象</div>' +
+        '<div class="detect-alert-row"><span class="k">空鼓大小：</span><span class="v">' + esc(item.size || '-') + '</span></div>' +
+        '<div class="detect-alert-row"><span class="k">空鼓位置：</span><span class="v">' + esc(item.position || '-') + '</span></div>' +
+        (item.time ? '<div class="detect-alert-time">' + esc(item.time) + '</div>' : '');
+      list.appendChild(el);
+    }
+    // 暴露给后续检测数据源（轮询 / WebSocket）调用
+    window.pushDetectAlert = pushDetectAlert;
+
+    var clearBtn = $('detectClearBtn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        list.querySelectorAll('.detect-alert').forEach(function (n) { n.remove(); });
+        if (empty) empty.style.display = '';
+      });
+    }
+
+    // 初始示例提示（无真实检测源时展示弹窗样式，接入检测接口后由 pushDetectAlert 推送）
+    pushDetectAlert({ size: '约 0.32 ㎡', position: '3 号楼 12F 东侧墙面', time: new Date().toLocaleTimeString('zh-CN') });
+  }
+
   /* ===================== 初始化与 30 秒自动刷新 ===================== */
   loadCockpit();
   loadStatusChart();
   loadTrendChart();
   loadCameras();
+  initDetect();
 
   setInterval(function () {
     loadCockpit();

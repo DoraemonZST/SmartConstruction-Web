@@ -25,8 +25,16 @@ class AuthController
         $user = $st->fetch();
 
         if ($user && password_verify($password, $user['password'])) {
-            session_start();
-            $_SESSION['user'] = ['id' => $user['id'], 'username' => $user['username'], 'realname' => $user['realname']];
+            if ((int)($user['status'] ?? 1) === 0) {
+                View::render('login', ['error' => '该账号已被禁用'], '');
+                return;
+            }
+            $_SESSION['user'] = [
+                'id'       => $user['id'],
+                'username' => $user['username'],
+                'realname' => $user['realname'],
+                'role_id'  => (int)($user['role_id'] ?? 0),
+            ];
             header('Location: /video');
             exit;
         }

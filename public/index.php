@@ -3,7 +3,9 @@
  * 入口文件：路由分发
  * 说明：
  *  - 自动加载 app/core 与 app/Controllers 下的类
- *  - Web 页面需登录（/login 除外）；API 未登录返回 code 401
+ *  - Web 页面需登录（/login 除外，Session 通道）
+ *  - API 接口统一 Token 鉴权（小程序等第三方端，携带 Authorization: Bearer <token>；
+ *    兼容 PC 端 Session 通道，路由第 3 元素为权限标识，public 免登录）
  */
 declare(strict_types=1);
 
@@ -53,13 +55,14 @@ if ($handler === null) {
 }
 
 // ---------- 登录鉴权 ----------
-$needAuth = !in_array($uri, ['/login'], true);
-if ($needAuth && empty($_SESSION['user'])) {
-    if ($isApi) {
-        Response::error('未登录或会话已过期', 401);
-    }
+// Web 页面：Session 登录校验（/login 除外）
+if (!$isApi && !in_array($uri, ['/login'], true) && empty($_SESSION['user'])) {
     header('Location: /login');
     exit;
+}
+// API：统一 Token/Session 双通道鉴权 + 角色权限校验（路由第 3 元素为权限标识，缺省 public）
+if ($isApi) {
+    ApiAuth::guard($handler[2] ?? 'public');
 }
 
 // ---------- 调用控制器 ----------

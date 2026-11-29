@@ -34,4 +34,47 @@ class PageController
     {
         View::render('export', ['menuKey' => 'export']);
     }
+
+    /** 空鼓声学检测（独立模块页，不显示侧边栏） */
+    public function acoustic(): void
+    {
+        View::render('acoustic', ['menuKey' => 'acoustic', 'hideSidebar' => true]);
+    }
+
+    /** 画面检测（独立模块页，不显示侧边栏） */
+    public function detect(): void
+    {
+        View::render('detect', ['menuKey' => 'detect', 'hideSidebar' => true]);
+    }
+
+    /** 问题导出（独立模块页，不显示侧边栏） */
+    public function issueExport(): void
+    {
+        View::render('issue-export', ['menuKey' => 'issue-export', 'hideSidebar' => true]);
+    }
+
+    /** 用户中心（需 user 权限） */
+    public function user(): void
+    {
+        $this->requirePerm('user');
+        View::render('user', ['menuKey' => 'user']);
+    }
+
+    /** 站点管理（需 site 权限） */
+    public function site(): void
+    {
+        $this->requirePerm('site');
+        View::render('site', ['menuKey' => 'site']);
+    }
+
+    /** 页面级权限校验：无权限时提示并跳回主页 */
+    private function requirePerm(string $key): void
+    {
+        $user = $_SESSION['user'] ?? [];
+        if (!Permission::can($user, $key)) {
+            http_response_code(403);
+            echo '无权限访问该页面';
+            exit;
+        }
+    }
 }

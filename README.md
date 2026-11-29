@@ -29,14 +29,20 @@ SmartConstruction/
 │   │   ├── StatController.php      # 统计接口（驾驶舱/状态分布/报验趋势）
 │   │   ├── CameraController.php    # 摄像头/通道接口
 │   │   ├── ProcessController.php   # 工序台账/报验/导出
-│   │   └── DataController.php      # 施工员/报验/告警/消息数据
+│   │   ├── DataController.php      # 施工员/报验/告警/消息数据
+│   │   ├── UserController.php      # 用户/角色权限接口
+│   │   └── SiteController.php      # 站点配置/Logo 上传接口
 │   ├── core/                   # 核心类
 │   │   ├── Database.php            # PDO 单例
 │   │   ├── Response.php            # 统一 JSON 输出
-│   │   └── View.php                # 视图渲染
+│   │   ├── View.php                # 视图渲染
+│   │   ├── Permission.php          # 角色权限校验
+│   │   └── SiteConfig.php          # 站点配置读写
 │   └── config.php              # 全局配置（数据库、导航 $menus、状态映射）
 ├── database/
-│   ├── migrations/001_create_tables.sql  # 建表 SQL
+│   ├── migrations/
+│   │   ├── 001_create_tables.sql       # 建表 SQL
+│   │   └── 002_upgrade_user_site.sql   # 升级 SQL（用户中心+站点管理）
 │   └── seeders/seed.php                  # 种子数据（含默认账号）
 ├── public/                     # Web 文档根目录
 │   ├── index.php               # 入口文件
@@ -51,13 +57,17 @@ SmartConstruction/
 │           ├── flv.min.js      # FLV 播放（预留）
 │           └── hls.min.js      # HLS 播放（预留）
 ├── resources/views/            # 视图（PHP 模板）
-│   ├── layout.php              # 公共布局（顶部导航/左侧数据栏）
+│   ├── layout.php              # 公共布局（顶部导航/底部信息栏）
 │   ├── login.php               # 登录页
 │   ├── dashboard.php           # 视频监视主大屏（默认页）
 │   ├── overview.php            # 总览
 │   ├── process.php             # 工序台账
 │   ├── message.php             # 消息中心
-│   └── export.php              # 资料导出
+│   ├── export.php              # 资料导出
+│   ├── user.php                # 用户中心（个人信息/用户管理/权限配置）
+│   └── site.php                # 站点管理
+├── docs/
+│   └── API.md                  # API 接口文档
 └── routes/
     ├── web.php                 # 页面路由
     └── api.php                 # API 路由
@@ -75,7 +85,12 @@ mysql -u zhgd -p123321 -e "CREATE DATABASE IF NOT EXISTS zhgd DEFAULT CHARSET ut
 
 # 导入建表 SQL
 mysql -u zhgd -p123321 zhgd < database/migrations/001_create_tables.sql
+
+# 导入升级 SQL（用户中心 + 站点管理；全新安装同样需要执行）
+mysql -u zhgd -p123321 zhgd < database/migrations/002_upgrade_user_site.sql
 ```
+
+> 存量库升级只需执行 `002_upgrade_user_site.sql`（可重复执行，已存在的字段/表自动跳过）。
 
 ### 2. 导入种子数据
 
@@ -122,10 +137,16 @@ D:\phpstudy_pro\Extensions\php\php8.2.9nts\php.exe -S 0.0.0.0:8000 -t public pub
 
 ## 五、API 接口清单
 
-统一返回结构：`{ "code": 0, "msg": "ok", "data": {...} }`（未登录返回 `code=401`）。
+统一返回结构：`{ "code": 0, "msg": "ok", "data": {...} }`。
+
+> **`/api/*` 接口统一 Token 鉴权**（登录换取 Token，请求头携带 `Authorization: Bearer <token>`；兼容 PC 端 Session 通道）；页面路由仍需登录并按角色权限访问。详见 [docs/API.md](docs/API.md) 零、认证接口。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| POST | `/api/auth/login` | 登录（账号或手机号+密码），返回 Token/refresh_token 与用户信息 |
+| POST | `/api/auth/refresh` | 刷新 Token（refresh_token 轮换） |
+| POST | `/api/auth/logout` | 退出登录（吊销 Token） |
+| GET | `/api/auth/profile` | 获取当前登录人信息 |
 | GET | `/api/stats/overview` | 驾驶舱指标：项目总数、工序完成率、报验照片、在线人员、告警待处理 |
 | GET | `/api/stats/process-status` | 工序状态分布（已完成/施工中/待开工/已延期） |
 | GET | `/api/stats/report-trend` | 近 7 日报验趋势（报验数量/通过数量） |
@@ -139,8 +160,22 @@ D:\phpstudy_pro\Extensions\php\php8.2.9nts\php.exe -S 0.0.0.0:8000 -t public pub
 | GET | `/api/alarm/list` | 实时告警列表 |
 | GET | `/api/message/list` | 消息列表 |
 | POST | `/api/message/read` | 标记消息已读 |
+| GET | `/api/user/list` | 用户分页列表 |
+| GET | `/api/user/detail?id=` | 用户详情 |
+| POST | `/api/user/add` | 新增用户 |
+| POST | `/api/user/update` | 更新用户（可重置密码） |
+| POST | `/api/user/delete` | 删除用户 |
+| POST | `/api/user/profile` | 修改个人信息（改密需校验原密码） |
+| GET | `/api/role/list` | 角色权限列表 |
+| POST | `/api/role/save` | 新增/更新角色及权限 |
+| POST | `/api/role/delete` | 删除角色 |
+| GET | `/api/site/config` | 获取站点配置 |
+| POST | `/api/site/config` | 保存站点配置 |
+| POST | `/api/site/logo` | 上传站点 Logo |
 
-页面路由：`/`（视频监视）、`/overview`、`/process`、`/video`、`/message`、`/export`、`/login`、`/logout`。
+详细参数与返回示例见 [docs/API.md](docs/API.md)。
+
+页面路由：`/`（视频监视）、`/overview`、`/process`、`/video`、`/message`、`/export`、`/user`、`/site`、`/login`、`/logout`。
 
 ## 六、功能要点
 
@@ -152,6 +187,9 @@ D:\phpstudy_pro\Extensions\php\php8.2.9nts\php.exe -S 0.0.0.0:8000 -t public pub
 - **右侧视频监视（75%）**：3×3 九宫格，圆角橙色细边框、hover 发光放大；左上工序标签、右上「通道▸」切换弹窗、右下录制时长；已预留 `<video>` + flv.js / hls.js 实时流容器（接入 `stream_url` 即可播放）；离线摄像头显示「信号丢失」遮罩。
 - **底部工序台账（约 180px）**：四个 Tab（工序台账/施工员/实时报验/实时告警）+ 新增报验 + 导出；彩色状态标签（已完成绿/施工中橙/待开工灰/已延期红）；分页、按名称/状态筛选、按开工时间排序，AJAX 异步渲染。
 - **自动刷新**：驾驶舱与趋势统计数据每 30 秒自动刷新一次。
+- **用户中心**（`/user`）：个人信息修改（姓名/电话/邮箱/改密，改密需校验原密码）；用户管理（新增/编辑/删除/重置密码/禁用）；权限配置（角色管理，按模块勾选权限，导航与页面按角色过滤）。
+- **站点管理**（`/site`）：网站名称（标题/登录页）、大屏显示名称（顶栏标题）、备案号（底部栏链接工信部）、站点 Logo（上传至 `public/uploads/`）、底部文字、技术支持方；改动即时作用于布局与登录页。
+- **API Token 鉴权**：`/api/*` 统一鉴权中间件（未登录 401、无权限 403），支持 Token 滑动续期与 refresh_token 自动刷新，为小程序等第三方端对接。
 - **大屏适配**：`transform: scale()` 按 1920×1080 设计稿等比缩放，监听 `resize`。
 
 ## 七、常见问题

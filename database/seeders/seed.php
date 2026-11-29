@@ -4,6 +4,7 @@
  * 运行方式：php database/seeders/seed.php
  * 功能：向 zhgd 库写入演示数据（用户、项目、人员、工序、摄像头、报验、告警、消息）
  * 说明：可重复执行（先清空各表再插入）
+ *       roles / site_config 为增量写入（不覆盖用户已修改的配置与自定义角色）
  */
 
 $cfg = require __DIR__ . '/../../app/config.php';
@@ -21,9 +22,29 @@ foreach (['message', 'alarm', 'report', 'camera', 'process', 'worker', 'project'
     $pdo->exec("TRUNCATE TABLE `{$t}`");
 }
 
+/* ---------- 0. 角色（权限配置，存在则跳过） ---------- */
+$pdo->exec("INSERT IGNORE INTO roles (id, name, permissions, remark) VALUES
+  (1, '超级管理员', '*', '拥有全部模块权限，含用户中心与站点管理'),
+  (2, '项目经理',   'overview,process,video,message,export', '大屏业务模块全量查看与操作'),
+  (3, '普通用户',   'overview,video', '仅可查看总览与视频监视')");
+
+/* ---------- 0.1 站点配置（缺键补齐，不覆盖已修改值） ---------- */
+$siteDefaults = [
+    ['site_name',    '网站名称',     'PC端施工平台大屏管理系统'],
+    ['screen_name',  '大屏显示名称', '施工平台可视化监管大屏'],
+    ['icp',          '备案号',       ''],
+    ['logo',         '站点Logo',     ''],
+    ['footer_text',  '底部文字',     '建筑工程渗漏/病害治理全流程可视化监管平台'],
+    ['tech_support', '技术支持方',   ''],
+];
+$st = $pdo->prepare("INSERT IGNORE INTO site_config (config_key, config_name, config_value) VALUES (?, ?, ?)");
+foreach ($siteDefaults as $c) {
+    $st->execute($c);
+}
+
 /* ---------- 1. 用户（默认账号 admin / admin123） ---------- */
-$pdo->prepare("INSERT INTO users (username, password, realname) VALUES (?, ?, ?)")
-    ->execute(['admin', password_hash('admin123', PASSWORD_DEFAULT), '系统管理员']);
+$pdo->prepare("INSERT INTO users (username, password, realname, phone, email, role_id, status) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    ->execute(['admin', password_hash('admin123', PASSWORD_DEFAULT), '系统管理员', '138****0000', 'admin@example.com', 1, 1]);
 
 /* ---------- 2. 项目（3 个） ---------- */
 $projects = [
