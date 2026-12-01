@@ -49,6 +49,33 @@
 
   var $ = function (id) { return document.getElementById(id); };
 
+  /* ===================== 问题记录仓库（localStorage） =====================
+   * 空鼓声学检测 / 画面检测 两页产生的问题统一记录于此，
+   * 由「问题导出」页实时汇总、总结并导出 PDF
+   */
+  var IssueStore = {
+    KEY: 'sc_issues',
+    list: function () {
+      try { return JSON.parse(localStorage.getItem(this.KEY)) || []; } catch (e) { return []; }
+    },
+    /** 追加问题记录：{ source, type, position, desc } */
+    add: function (issue) {
+      var arr = this.list();
+      issue.id = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      issue.time = issue.time || new Date().toLocaleString('zh-CN');
+      arr.push(issue);
+      localStorage.setItem(this.KEY, JSON.stringify(arr));
+      return issue;
+    },
+    remove: function (id) {
+      localStorage.setItem(this.KEY, JSON.stringify(this.list().filter(function (it) { return it.id !== id; })));
+    },
+    clear: function () {
+      localStorage.removeItem(this.KEY);
+    }
+  };
+  window.IssueStore = IssueStore;
+
   /* ===================== 顶部：全屏 / 铃铛 ===================== */
   var fullBtn = $('fullBtn');
   if (fullBtn) {
@@ -214,91 +241,151 @@
     if (trendChart) trendChart.resize();
   });
 
-  /* ===================== 视频九宫格 ===================== */
+  /* ===================== 施工画面模块页（多路视频） ===================== */
+  function initConstruction() {
+    var wrap = document.querySelector('.construction-wrap');
+    if (!wrap) return;
 
-  /** 工序标签小图标 */
-  var TAG_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#ffd27a" stroke-width="2">' +
-    '<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>';
+    var grid = $('camGrid');
+    var layout = 'grid-2';     // grid-2 = 2×2 四画面 / grid-3 = 3×3 九画面
+    var destroyers = [];       // 已创建播放器的销毁函数（切换布局 / 刷新时调用）
 
-  function loadCameras() {
-    var grid = $('videoGrid');
-    if (!grid) return;
-    api('/api/camera/list').then(function (list) {
-      grid.innerHTML = list.map(function (cam) {
-        return '<div class="video-card ' + (cam.status ? '' : 'offline') + '" data-id="' + cam.id + '">' +
-          '<img class="cover" src="' + cam.cover_img + '" alt="' + cam.name + '">' +
-          '<video class="player" muted autoplay playsinline></video>' +
-          '<div class="video-tag">' + TAG_ICON + '<span>' + cam.process_name + '</span></div>' +
-          '<button class="channel-btn" data-id="' + cam.id + '" data-name="' + cam.name + '">通道 ▸</button>' +
-          '<div class="video-time">' + cam.record_time + '</div>' +
-          '<div class="offline-mask">' +
-            '<div class="signal-icon">' +
-              '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8aa0c2" stroke-width="2">' +
-              '<path d="M1 1l22 22M16.7 12.7A6 6 0 0 0 12 11M5 12.5a6 6 0 0 1 3-1.7M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8a15 15 0 0 0-6-3.4M8.5 16.4a3 3 0 0 1 4 .3"/></svg>' +
-            '</div>' +
-            '<span>信号丢失</span>' +
+    /** 解析站点管理配置的视频流：每行「名称,地址」（名称可省略），最多 9 路 */
+    function parseStreams() {
+      return (wrap.getAttribute('data-streams') || '').split(/\r?\n/).map(function (line) {
+        line = line.trim();
+        if (!line) return null;
+        var i = line.indexOf(',');
+        return i > -1
+          ? { name: line.slice(0, i).trim(), url: line.slice(i + 1).trim() }
+          : { name: '', url: line };
+      }).filter(function (s) { return s && s.url; }).slice(0, 9);
+    }
+
+    /** rtsp / rtmp 浏览器无法直接播放：
+     *  已配置转流网关 → 按「网关/地址」前缀转换为 http-flv / hls 播放；
+     *  未配置网关 → 返回空（显示提示占位） */
+    function convertStreamUrl(url) {
+      var lower = url.toLowerCase();
+      if (lower.indexOf('rtsp://') !== 0 && lower.indexOf('rtmp://') !== 0) return url;
+      var gateway = (wrap.getAttribute('data-gateway') || '').trim().replace(/\/+$/, '');
+      if (!gateway) return '';
+      return gateway + '/' + url.replace(/^[a-z]+:\/\//i, '');
+    }
+
+    /** 接入视频流：m3u8→hls.js / mp4→原生 video / flv→flv.js / 其余 MJPEG→img；
+     *  rtsp / rtmp 经网关转换后按 http-flv 播放 */
+    function attachStream(box, rawUrl) {
+      var url = convertStreamUrl(rawUrl);
+      if (!url) {
+        box.innerHTML = '<div class="cam-tip">rtsp / rtmp 流需配置转流网关<br>请到「站点管理 → 视频流转流网关」配置</div>';
+        return;
+      }
+
+      var lower = url.toLowerCase().split('?')[0];
+      var isConverted = url !== rawUrl;
+
+      if (lower.indexOf('.m3u8') > -1) {
+        var video = document.createElement('video');
+        video.muted = true;
+        video.autoplay = true;
+        video.playsInline = true;
+        box.appendChild(video);
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = url;
+        } else if (window.Hls && Hls.isSupported()) {
+          var hls = new Hls();
+          hls.loadSource(url);
+          hls.attachMedia(video);
+          destroyers.push(function () { hls.destroy(); });
+        } else {
+          box.innerHTML = '<div class="cam-tip">当前浏览器不支持 HLS 播放</div>';
+          return;
+        }
+        video.play().catch(function () {});
+      } else if (/\.(mp4|webm|ogg)$/.test(lower)) {
+        var v2 = document.createElement('video');
+        v2.src = url;
+        v2.muted = true;
+        v2.autoplay = true;
+        v2.loop = true;
+        v2.playsInline = true;
+        box.appendChild(v2);
+        v2.play().catch(function () {});
+      } else if (lower.indexOf('.flv') > -1 || isConverted) {
+        // flv 直连，或 rtsp / rtmp 经网关转换后的 http-flv 流
+        if (!(window.flvjs && flvjs.isSupported())) {
+          box.innerHTML = '<div class="cam-tip">当前浏览器不支持 FLV 播放</div>';
+          return;
+        }
+        var v3 = document.createElement('video');
+        v3.muted = true;
+        v3.autoplay = true;
+        v3.playsInline = true;
+        box.appendChild(v3);
+        var player = flvjs.createPlayer({ type: 'flv', url: url, isLive: true });
+        player.attachMediaElement(v3);
+        player.load();
+        player.play();
+        destroyers.push(function () { try { player.destroy(); } catch (e) {} });
+      } else {
+        // MJPEG / 图片流
+        var img = document.createElement('img');
+        img.src = url;
+        img.alt = '视频流';
+        box.appendChild(img);
+      }
+    }
+
+    /** 销毁所有播放器实例（切换布局 / 刷新前调用） */
+    function destroyPlayers() {
+      destroyers.forEach(function (fn) { try { fn(); } catch (e) {} });
+      destroyers = [];
+    }
+
+    /** 渲染视频网格：2×2 显示前 4 路，3×3 显示最多 9 路 */
+    function render() {
+      destroyPlayers();
+      var list = parseStreams().slice(0, layout === 'grid-3' ? 9 : 4);
+      grid.className = 'cam-grid ' + layout;
+
+      if (!list.length) {
+        grid.innerHTML = '<div class="cam-empty">暂未配置视频流，请到「站点管理 → 施工画面视频流」配置</div>';
+        return;
+      }
+
+      grid.innerHTML = list.map(function (cam, idx) {
+        return '<div class="cam-cell">' +
+          '<div class="cam-head">' +
+            '<span class="cam-no">' + (idx + 1) + '</span>' +
+            '<span class="cam-name">' + esc(cam.name || ('画面 ' + (idx + 1))) + '</span>' +
           '</div>' +
+          '<div class="cam-body" id="camBody' + idx + '"></div>' +
         '</div>';
       }).join('');
 
-      // 有实时流地址时接入播放器（HLS / FLV），否则展示封面图
-      list.forEach(function (cam) {
-        if (cam.stream_url) attachStream(grid.querySelector('.video-card[data-id="' + cam.id + '"] .player'), cam.stream_url);
-      });
-    }).catch(function () {});
-  }
-
-  /** 接入实时流：按后缀选择 flv.js / hls.js（预留 WebRTC 容器） */
-  function attachStream(videoEl, url) {
-    if (!videoEl || !url) return;
-    if (url.indexOf('.flv') > -1 && window.flvjs && flvjs.isSupported()) {
-      var player = flvjs.createPlayer({ type: 'flv', url: url, isLive: true });
-      player.attachMediaElement(videoEl);
-      player.load();
-      player.play();
-      videoEl.style.display = 'block';
-    } else if (url.indexOf('.m3u8') > -1) {
-      if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-        videoEl.src = url;
-        videoEl.style.display = 'block';
-      } else if (window.Hls && Hls.isSupported()) {
-        var hls = new Hls();
-        hls.loadSource(url);
-        hls.attachMedia(videoEl);
-        videoEl.style.display = 'block';
-      }
+      list.forEach(function (cam, idx) { attachStream($('camBody' + idx), cam.url); });
     }
-  }
 
-  /** 通道选择弹窗 */
-  var channelModal = $('channelModal');
-  if (channelModal) {
-    document.addEventListener('click', function (e) {
-      var btn = e.target.closest('.channel-btn');
-      if (!btn) return;
-      var camId = btn.getAttribute('data-id');
-      var camName = btn.getAttribute('data-name');
-      $('channelModalTitle').textContent = camName + ' - 通道切换';
-      api('/api/camera/' + camId + '/channel').then(function (data) {
-        $('channelList').innerHTML = data.list.map(function (ch) {
-          return '<div class="channel-item ' + (ch.channel === data.current ? 'current' : '') + '" data-ch="' + ch.channel + '">' +
-            '<span>' + ch.name + '</span>' +
-            '<span class="ch-status" style="color:' + (ch.status ? '#2ecc71' : '#ff6b6d') + '">' + (ch.status ? '在线' : '离线') + '</span>' +
-          '</div>';
-        }).join('');
-        channelModal.classList.add('show');
-      }).catch(function () {});
+    /** 2×2 / 3×3 画面布局切换 */
+    $('camGrid2Btn').addEventListener('click', function () {
+      layout = 'grid-2';
+      this.classList.add('active');
+      $('camGrid3Btn').classList.remove('active');
+      render();
+    });
+    $('camGrid3Btn').addEventListener('click', function () {
+      layout = 'grid-3';
+      this.classList.add('active');
+      $('camGrid2Btn').classList.remove('active');
+      render();
+    });
+    $('camRefreshBtn').addEventListener('click', function () {
+      render();
+      toast('视频流已重新加载');
     });
 
-    // 点击通道项切换当前通道
-    $('channelList').addEventListener('click', function (e) {
-      var item = e.target.closest('.channel-item');
-      if (!item) return;
-      this.querySelectorAll('.channel-item').forEach(function (el) { el.classList.remove('current'); });
-      item.classList.add('current');
-      toast('已切换至 ' + item.querySelector('span').textContent);
-      channelModal.classList.remove('show');
-    });
+    render();
   }
 
   /* ===================== 底部台账表格 ===================== */
@@ -910,8 +997,20 @@
     }
   }
 
-  var scSaveBtn = $('scSaveBtn');
-  if (scSaveBtn) {
+  if ($('scSiteName')) {
+    // 左侧子菜单切换（基础设置 / 视频配置 / 接口设置 / OSS 存储）
+    var menuItems = document.querySelectorAll('.site-menu-item');
+    Array.prototype.forEach.call(menuItems, function (item) {
+      item.addEventListener('click', function () {
+        Array.prototype.forEach.call(menuItems, function (m) { m.classList.remove('active'); });
+        item.classList.add('active');
+        var secs = document.querySelectorAll('.site-sec');
+        Array.prototype.forEach.call(secs, function (s) { s.classList.remove('active'); });
+        var sec = document.getElementById(item.getAttribute('data-sec'));
+        if (sec) sec.classList.add('active');
+      });
+    });
+
     api('/api/site/config').then(function (res) {
       var map = res.map || {};
       $('scSiteName').value = map.site_name || '';
@@ -921,6 +1020,14 @@
       $('scFooterText').value = map.footer_text || '';
       $('scTechSupport').value = map.tech_support || '';
       $('scDetectStreamUrl').value = map.detect_stream_url || '';
+      $('scAcousticApiUrl').value = map.acoustic_api_url || '';
+      $('scCameraStreams').value = map.camera_streams || '';
+      $('scStreamGateway').value = map.stream_gateway || '';
+      $('scOssAccessKeyId').value = map.oss_access_key_id || '';
+      $('scOssAccessKeySecret').value = map.oss_access_key_secret || '';
+      $('scOssBucket').value = map.oss_bucket || '';
+      $('scOssEndpoint').value = map.oss_endpoint || '';
+      $('scOssCdnDomain').value = map.oss_cdn_domain || '';
       showLogoPreview(map.logo || '');
     });
 
@@ -936,21 +1043,32 @@
       }).catch(function () {});
     });
 
-    scSaveBtn.addEventListener('click', function () {
-      api('/api/site/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          site_name: $('scSiteName').value,
-          screen_name: $('scScreenName').value,
-          icp: $('scIcp').value,
-          logo: $('scLogo').value,
-          footer_text: $('scFooterText').value,
-          tech_support: $('scTechSupport').value,
-          detect_stream_url: $('scDetectStreamUrl').value
-        })
-      }).then(function () {
-        toast('站点配置已保存，刷新页面后生效');
+    // 保存按钮（每个分类一个，保存全部配置项）
+    Array.prototype.forEach.call(document.querySelectorAll('.sc-save-btn'), function (btn) {
+      btn.addEventListener('click', function () {
+        api('/api/site/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            site_name: $('scSiteName').value,
+            screen_name: $('scScreenName').value,
+            icp: $('scIcp').value,
+            logo: $('scLogo').value,
+            footer_text: $('scFooterText').value,
+            tech_support: $('scTechSupport').value,
+            detect_stream_url: $('scDetectStreamUrl').value,
+            acoustic_api_url: $('scAcousticApiUrl').value,
+            camera_streams: $('scCameraStreams').value,
+            stream_gateway: $('scStreamGateway').value,
+            oss_access_key_id: $('scOssAccessKeyId').value,
+            oss_access_key_secret: $('scOssAccessKeySecret').value,
+            oss_bucket: $('scOssBucket').value,
+            oss_endpoint: $('scOssEndpoint').value,
+            oss_cdn_domain: $('scOssCdnDomain').value
+          })
+        }).then(function () {
+          toast('站点配置已保存，刷新页面后生效');
+        });
       });
     });
   }
@@ -991,7 +1109,37 @@
       player.appendChild(img);
     }
 
-    // 2) 旋转 / 镜像反转 / 复位（左下角按钮）
+    // 2) 布局比例：16:9 / 4:3（画面框按舞台尺寸等比适配）
+    var ratioMode = '169';
+    function fitFrame() {
+      var ar = ratioMode === '43' ? 4 / 3 : 16 / 9;
+      var sw = stage.clientWidth, sh = stage.clientHeight;
+      var w = Math.min(sw, sh * ar);
+      player.style.width = w + 'px';
+      player.style.height = (w / ar) + 'px';
+      applyRotation();
+    }
+    var r169 = $('detectRatio169Btn'), r43 = $('detectRatio43Btn');
+    if (r169) {
+      r169.addEventListener('click', function () {
+        ratioMode = '169';
+        r169.classList.add('active');
+        if (r43) r43.classList.remove('active');
+        fitFrame();
+      });
+    }
+    if (r43) {
+      r43.addEventListener('click', function () {
+        ratioMode = '43';
+        r43.classList.add('active');
+        if (r169) r169.classList.remove('active');
+        fitFrame();
+      });
+    }
+    window.addEventListener('resize', fitFrame);
+    fitFrame();
+
+    // 3) 旋转 / 镜像反转 / 复位（左下角按钮）
     var rot = 0;
     var flipped = false;
     function applyRotation() {
@@ -1043,10 +1191,10 @@
       });
     }
 
-    // 3) 检测提示弹窗（右侧）
+    // 4) 检测提示弹窗（右侧）
     var list = $('detectAlertList');
     var empty = $('detectAlertEmpty');
-    function pushDetectAlert(item) {
+    function pushDetectAlert(item, silent) {
       if (empty) empty.style.display = 'none';
       var el = document.createElement('div');
       el.className = 'detect-alert';
@@ -1056,6 +1204,15 @@
         '<div class="detect-alert-row"><span class="k">空鼓位置：</span><span class="v">' + esc(item.position || '-') + '</span></div>' +
         (item.time ? '<div class="detect-alert-time">' + esc(item.time) + '</div>' : '');
       list.appendChild(el);
+      // 真实检测源推送的提示自动汇入问题记录（供问题导出页汇总），silent 仅展示不记录
+      if (!silent) {
+        IssueStore.add({
+          source: '画面检测',
+          type: '空鼓',
+          position: item.position || '-',
+          desc: '检测到空鼓特征（空鼓大小：' + (item.size || '-') + '）'
+        });
+      }
     }
     // 暴露给后续检测数据源（轮询 / WebSocket）调用
     window.pushDetectAlert = pushDetectAlert;
@@ -1068,16 +1225,488 @@
       });
     }
 
-    // 初始示例提示（无真实检测源时展示弹窗样式，接入检测接口后由 pushDetectAlert 推送）
-    pushDetectAlert({ size: '约 0.32 ㎡', position: '3 号楼 12F 东侧墙面', time: new Date().toLocaleTimeString('zh-CN') });
+    // 初始示例提示（无真实检测源时展示弹窗样式，接入检测接口后由 pushDetectAlert 推送；silent 不计入问题记录）
+    pushDetectAlert({ size: '约 0.32 ㎡', position: '3 号楼 12F 东侧墙面', time: new Date().toLocaleTimeString('zh-CN') }, true);
+
+    // 5) 问题上报弹窗
+    var reportMask = $('detectReportMask');
+    var reportBtn = $('detectReportBtn');
+    function closeReport() {
+      if (reportMask) reportMask.classList.remove('show');
+    }
+    if (reportBtn && reportMask) {
+      reportBtn.addEventListener('click', function () {
+        reportMask.classList.add('show');
+      });
+      $('detectReportClose').addEventListener('click', closeReport);
+      $('drCancelBtn').addEventListener('click', closeReport);
+      reportMask.addEventListener('click', function (e) {
+        if (e.target === reportMask) closeReport();
+      });
+      $('drSubmitBtn').addEventListener('click', function () {
+        var type = $('drType').value;
+        var pos = $('drPos').value.trim();
+        var desc = $('drDesc').value.trim();
+        if (!pos) { toast('请填写问题位置'); return; }
+        IssueStore.add({
+          source: '画面检测',
+          type: type,
+          position: pos,
+          desc: desc || (type + '问题，待补充描述')
+        });
+        $('drPos').value = '';
+        $('drDesc').value = '';
+        closeReport();
+        toast('问题上报成功，已汇入问题导出');
+      });
+    }
+  }
+
+  /* ===================== 数字孪生平台模块页 ===================== */
+  function initTwin() {
+    var stage = $('twinStage');
+    if (!stage) return;
+
+    // 1) 右上角设置按钮：弹出 / 收起设置菜单
+    var settings = $('twinSettings');
+    var settingsBtn = $('twinSettingsBtn');
+    if (settingsBtn && settings) {
+      settingsBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        settings.classList.toggle('show');
+      });
+      document.addEventListener('click', function (e) {
+        if (!settings.contains(e.target)) settings.classList.remove('show');
+      });
+    }
+
+    if (!window.THREE) {
+      stage.insertAdjacentHTML('beforeend', '<div class="twin-empty">3D 引擎加载失败，请刷新重试</div>');
+      return;
+    }
+
+    // 2) three.js 场景：相机 / 灯光 / 网格地面 / 轨道控制（自动旋转、拖拽、缩放）
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x061327);
+
+    var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
+    camera.position.set(150, 120, 190);
+
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    stage.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x0a1a33, 1.0));
+    var dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(120, 180, 100);
+    scene.add(dirLight);
+
+    var grid = new THREE.GridHelper(600, 30, 0x2f7ff5, 0x16345f);
+    scene.add(grid);
+
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.6;
+    controls.maxPolarAngle = Math.PI / 2 * 0.98;
+
+    function resize() {
+      var w = stage.clientWidth, h = stage.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    (function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    })();
+
+    // 3) 模型加载（glb/gltf）：自动居中、贴地、适配视野
+    var currentModel = null;
+    var empty = $('twinEmpty');
+    function loadModel(url) {
+      if (!url) return;
+      if (empty) { empty.style.display = 'none'; }
+      var loader = new THREE.GLTFLoader();
+      loader.load(url, function (gltf) {
+        if (currentModel) scene.remove(currentModel);
+        currentModel = gltf.scene;
+        var box = new THREE.Box3().setFromObject(currentModel);
+        var size = box.getSize(new THREE.Vector3());
+        var center = box.getCenter(new THREE.Vector3());
+        var maxDim = Math.max(size.x, size.y, size.z) || 1;
+        var scale = 200 / maxDim;
+        currentModel.scale.setScalar(scale);
+        currentModel.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        scene.add(currentModel);
+        controls.target.set(0, size.y * scale * 0.4, 0);
+        controls.update();
+      }, undefined, function () {
+        if (empty) {
+          empty.style.display = '';
+          empty.innerHTML = '模型加载失败，请检查文件格式（推荐 glb 单文件）';
+        }
+      });
+    }
+
+    var modelUrl = stage.getAttribute('data-model-url') || '';
+    if (modelUrl) loadModel(modelUrl);
+
+    // 4) 设置菜单：上传模型 → 保存配置 → 主界面立即预览
+    var fileInput = $('twinModelFile');
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        var file = this.files[0];
+        if (!file) return;
+        var fd = new FormData();
+        fd.append('file', file);
+        api('/api/site/twin-model', { method: 'POST', body: fd }).then(function (data) {
+          return api('/api/site/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ twin_model: data.url })
+          }).then(function () { return data; });
+        }).then(function (data) {
+          stage.setAttribute('data-model-url', data.url);
+          var nameBox = $('twinModelName');
+          if (nameBox) nameBox.textContent = file.name;
+          loadModel(data.url);
+          toast('数字孪生平台模型上传成功');
+        }).catch(function () {});
+        this.value = '';
+      });
+    }
+  }
+
+  /* ===================== 空鼓声学检测模块页 =====================
+   * 上传 m4a/mp3 → Web Audio 解码 → 按每 10 秒切片（末尾不足 10 秒单独成片）
+   * → 编码 WAV → 逐片 multipart 提交到站点管理配置的后台接口
+   */
+  function initAcoustic() {
+    var drop = $('acousticDrop');
+    if (!drop) return;
+    var fileInput = $('acousticFile');
+    var tbody = $('acousticTbody');
+    var info = $('acousticInfo');
+    var slices = [];   // { blob, name, source, index, start, dur, size, status }
+    var apiUrl = '';
+
+    /** 秒 → mm:ss */
+    function fmtTime(sec) {
+      var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+      return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+    /** 字节 → 可读大小 */
+    function fmtSize(bytes) {
+      if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+      return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+    }
+    /** ArrayBuffer 写入 ASCII 标签 */
+    function writeStr(dv, offset, str) {
+      for (var i = 0; i < str.length; i++) dv.setUint8(offset + i, str.charCodeAt(i));
+    }
+    /** AudioBuffer 指定区间 → 16bit PCM WAV Blob */
+    function sliceToWav(buf, startSec, durSec) {
+      var rate = buf.sampleRate, chs = buf.numberOfChannels;
+      var start = Math.floor(startSec * rate);
+      var len = Math.min(Math.floor(durSec * rate), buf.length - start);
+      var dataSize = len * chs * 2;
+      var ab = new ArrayBuffer(44 + dataSize);
+      var dv = new DataView(ab);
+      writeStr(dv, 0, 'RIFF'); dv.setUint32(4, 36 + dataSize, true); writeStr(dv, 8, 'WAVE');
+      writeStr(dv, 12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+      dv.setUint16(22, chs, true); dv.setUint32(24, rate, true);
+      dv.setUint32(28, rate * chs * 2, true); dv.setUint16(32, chs * 2, true); dv.setUint16(34, 16, true);
+      writeStr(dv, 36, 'data'); dv.setUint32(40, dataSize, true);
+      var chData = [];
+      for (var c = 0; c < chs; c++) chData.push(buf.getChannelData(c));
+      var off = 44;
+      for (var i = 0; i < len; i++) {
+        for (var c2 = 0; c2 < chs; c2++) {
+          var s = Math.max(-1, Math.min(1, chData[c2][start + i]));
+          dv.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          off += 2;
+        }
+      }
+      return new Blob([ab], { type: 'audio/wav' });
+    }
+
+    var STATUS_TEXT = { wait: '待提交', doing: '提交中…', ok: '提交成功', fail: '提交失败' };
+
+    /** 渲染切片列表 */
+    function renderList() {
+      if (!slices.length) {
+        tbody.innerHTML = '<tr class="acoustic-empty-row"><td colspan="7">暂无切片，请先上传音频文件</td></tr>';
+        return;
+      }
+      tbody.innerHTML = slices.map(function (s, i) {
+        return '<tr>' +
+          '<td>' + (i + 1) + '</td>' +
+          '<td title="' + esc(s.source) + '">' + esc(s.name) + '</td>' +
+          '<td>' + fmtTime(s.start) + ' - ' + fmtTime(s.start + s.dur) + '</td>' +
+          '<td>' + s.dur.toFixed(1) + ' 秒</td>' +
+          '<td>' + fmtSize(s.size) + '</td>' +
+          '<td><audio controls preload="none" src="' + s.url + '"></audio></td>' +
+          '<td><span class="acoustic-status ' + s.status + '">' + STATUS_TEXT[s.status] + '</span></td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    /** 解码单个文件并切片 */
+    function processFile(file, ctx) {
+      return file.arrayBuffer().then(function (ab) {
+        return ctx.decodeAudioData(ab);
+      }).then(function (buf) {
+        var base = file.name.replace(/\.[^.]+$/, '');
+        // 每 10 秒一片；末尾不足 10 秒也单独成片
+        var idx = 0;
+        for (var t = 0; t < buf.duration; t += 10) {
+          idx++;
+          var dur = Math.min(10, buf.duration - t);
+          var blob = sliceToWav(buf, t, dur);
+          slices.push({
+            blob: blob,
+            name: base + '_' + (idx < 10 ? '0' : '') + idx + '.wav',
+            source: file.name,
+            index: idx,
+            start: t,
+            dur: dur,
+            size: blob.size,
+            status: 'wait',
+            url: URL.createObjectURL(blob)
+          });
+        }
+      });
+    }
+
+    /** 选择/拖入文件 → 顺序解码切片 */
+    function handleFiles(fileList) {
+      var files = Array.prototype.filter.call(fileList, function (f) {
+        return /\.(m4a|mp3)$/i.test(f.name);
+      });
+      if (!files.length) { toast('仅支持 m4a / mp3 格式音频'); return; }
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      toast('正在解码切分音频…');
+      var chain = Promise.resolve();
+      files.forEach(function (f) {
+        chain = chain.then(function () { return processFile(f, ctx); });
+      });
+      chain.then(function () {
+        renderList();
+        toast('切分完成，共生成 ' + slices.length + ' 个切片');
+      }).catch(function (e) {
+        toast('音频解码失败：' + (e && e.message ? e.message : '格式不支持'));
+      });
+    }
+
+    drop.addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', function () {
+      handleFiles(this.files);
+      this.value = '';
+    });
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('dragover'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('dragover'); });
+    drop.addEventListener('drop', function (e) {
+      e.preventDefault();
+      drop.classList.remove('dragover');
+      handleFiles(e.dataTransfer.files);
+    });
+
+    // 清空列表
+    $('acousticClearBtn').addEventListener('click', function () {
+      slices.forEach(function (s) { URL.revokeObjectURL(s.url); });
+      slices = [];
+      renderList();
+    });
+
+    // 提交全部切片（逐片 multipart POST 到配置的后台接口）
+    $('acousticSubmitBtn').addEventListener('click', function () {
+      if (!slices.length) { toast('暂无切片可提交'); return; }
+      if (!apiUrl) { toast('请先在「站点管理」配置空鼓音频提交接口'); return; }
+      var chain = Promise.resolve();
+      slices.forEach(function (s, i) {
+        chain = chain.then(function () {
+          s.status = 'doing';
+          renderList();
+          var fd = new FormData();
+          fd.append('file', s.blob, s.name);
+          fd.append('source', s.source);
+          fd.append('index', s.index);
+          fd.append('start', s.start.toFixed(3));
+          fd.append('duration', s.dur.toFixed(3));
+          return fetch(apiUrl, { method: 'POST', body: fd }).then(function (res) {
+            s.status = res.ok ? 'ok' : 'fail';
+            // 提交成功的切片汇入问题记录（供问题导出页汇总）
+            if (res.ok) {
+              IssueStore.add({
+                source: '空鼓声学检测',
+                type: '空鼓待分析',
+                position: '-',
+                desc: '音频切片 ' + s.name + '（' + fmtTime(s.start) + ' - ' + fmtTime(s.start + s.dur) + '）已提交后台分析'
+              });
+            }
+          }).catch(function () {
+            s.status = 'fail';
+          }).then(function () {
+            renderList();
+          });
+        });
+      });
+      chain.then(function () {
+        var ok = slices.filter(function (s) { return s.status === 'ok'; }).length;
+        toast('提交完成：成功 ' + ok + ' / ' + slices.length + ' 片');
+      });
+    });
+
+    // 读取站点管理配置的提交接口地址
+    api('/api/site/config').then(function (res) {
+      apiUrl = (res.map && res.map.acoustic_api_url) || '';
+      info.textContent = '提交接口：' + (apiUrl || '未配置（请在「站点管理 → 空鼓音频提交接口」配置，接口后续对接）');
+      if (apiUrl) info.classList.add('on');
+    }).catch(function () {
+      info.textContent = '提交接口：配置读取失败';
+    });
+
+    renderList();
+  }
+
+  /* ===================== 问题导出模块页 =====================
+   * 实时汇总空鼓声学检测 / 画面检测两页的问题记录（IssueStore），
+   * 生成总结并导出 PDF（html2canvas → jsPDF）
+   */
+  function initIssueExport() {
+    if (!document.querySelector('.issue-wrap')) return;
+
+    /** 生成总结文本 */
+    function buildSummary(all) {
+      if (!all.length) return '暂无问题记录。';
+      var acoustic = all.filter(function (it) { return it.source === '空鼓声学检测'; }).length;
+      var detect = all.length - acoustic;
+      // 按类型统计
+      var typeMap = {};
+      all.forEach(function (it) { typeMap[it.type] = (typeMap[it.type] || 0) + 1; });
+      var typeText = Object.keys(typeMap).map(function (k) { return k + ' ' + typeMap[k] + ' 条'; }).join('、');
+      // 高频位置 Top3
+      var posMap = {};
+      all.forEach(function (it) {
+        var p = (it.position || '').trim();
+        if (p && p !== '-') posMap[p] = (posMap[p] || 0) + 1;
+      });
+      var topPos = Object.keys(posMap).sort(function (a, b) { return posMap[b] - posMap[a]; }).slice(0, 3);
+      var text = '本次共汇总问题 ' + all.length + ' 条，其中空鼓声学检测 ' + acoustic +
+        ' 条、画面检测 ' + detect + ' 条；按类型统计：' + typeText + '。';
+      if (topPos.length) {
+        text += '问题主要集中在：' + topPos.join('、') + '，建议优先安排上述部位的复查与整改跟踪。';
+      }
+      text += '空鼓声学检测切片已提交后台分析，待接口对接后可回填自动检测结论；画面检测提示与人工上报记录已全部纳入本报告。';
+      return text;
+    }
+
+    /** 渲染统计 / 表格 / 总结 */
+    function render() {
+      var all = IssueStore.list();
+      var filter = $('issueFilter').value;
+      var list = filter ? all.filter(function (it) { return it.source === filter; }) : all;
+
+      $('issueStatTotal').textContent = all.length;
+      $('issueStatAcoustic').textContent = all.filter(function (it) { return it.source === '空鼓声学检测'; }).length;
+      $('issueStatDetect').textContent = all.filter(function (it) { return it.source === '画面检测'; }).length;
+      var types = {};
+      all.forEach(function (it) { types[it.type] = 1; });
+      $('issueStatTypes').textContent = Object.keys(types).length;
+      $('issueReportMeta').textContent = '生成时间：' + new Date().toLocaleString('zh-CN');
+
+      var tbody = $('issueTbody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr class="issue-empty-row"><td colspan="7">暂无问题记录</td></tr>';
+      } else {
+        tbody.innerHTML = list.map(function (it, i) {
+          return '<tr>' +
+            '<td>' + (i + 1) + '</td>' +
+            '<td>' + esc(it.source) + '</td>' +
+            '<td>' + esc(it.type) + '</td>' +
+            '<td>' + esc(it.position) + '</td>' +
+            '<td title="' + esc(it.desc) + '">' + esc(it.desc) + '</td>' +
+            '<td>' + esc(it.time) + '</td>' +
+            '<td><button class="issue-del-btn" data-id="' + esc(it.id) + '">删除</button></td>' +
+          '</tr>';
+        }).join('');
+      }
+      $('issueSummary').textContent = buildSummary(all);
+    }
+
+    $('issueFilter').addEventListener('change', render);
+
+    // 删除单条记录（事件委托）
+    $('issueTbody').addEventListener('click', function (e) {
+      var btn = e.target.closest('.issue-del-btn');
+      if (!btn) return;
+      IssueStore.remove(btn.getAttribute('data-id'));
+      render();
+      toast('已删除该问题记录');
+    });
+
+    // 重新生成总结
+    $('issueSummaryBtn').addEventListener('click', function () {
+      render();
+      toast('总结已生成');
+    });
+
+    // 清空全部记录
+    $('issueClearBtn').addEventListener('click', function () {
+      if (!IssueStore.list().length) { toast('暂无问题记录'); return; }
+      if (!window.confirm('确定清空全部问题记录？此操作不可恢复')) return;
+      IssueStore.clear();
+      render();
+      toast('问题记录已清空');
+    });
+
+    // 导出 PDF（html2canvas 截取报告区 → jsPDF 输出，超长自动分页）
+    $('issuePdfBtn').addEventListener('click', function () {
+      var target = $('issueReport');
+      if (!window.html2canvas || !window.jspdf) { toast('PDF 组件未加载'); return; }
+      toast('正在生成 PDF…');
+      html2canvas(target, { scale: 2, backgroundColor: '#ffffff' }).then(function (canvas) {
+        var pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        var pw = pdf.internal.pageSize.getWidth();
+        var ph = pdf.internal.pageSize.getHeight();
+        var imgW = pw - 16;
+        var imgH = canvas.height * imgW / canvas.width;
+        var pageH = ph - 16;
+        var imgData = canvas.toDataURL('image/jpeg', 0.92);
+        var pages = Math.max(1, Math.ceil(imgH / pageH));
+        for (var i = 0; i < pages; i++) {
+          if (i > 0) pdf.addPage();
+          pdf.addImage(imgData, 'JPEG', 8, 8 - i * pageH, imgW, imgH);
+        }
+        pdf.save('问题检测汇总报告.pdf');
+        toast('PDF 导出成功');
+      }).catch(function () {
+        toast('PDF 生成失败');
+      });
+    });
+
+    // 跨页实时汇总：窗口聚焦 / 其他页写入 storage 时刷新
+    window.addEventListener('focus', render);
+    window.addEventListener('storage', render);
+    render();
   }
 
   /* ===================== 初始化与 30 秒自动刷新 ===================== */
   loadCockpit();
   loadStatusChart();
   loadTrendChart();
-  loadCameras();
   initDetect();
+  initTwin();
+  initAcoustic();
+  initIssueExport();
+  initConstruction();
 
   setInterval(function () {
     loadCockpit();

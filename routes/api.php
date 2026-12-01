@@ -54,4 +54,5 @@ return [
     'GET  /api/site/config'           => [SiteController::class, 'config', 'public'],
     'POST /api/site/config'           => [SiteController::class, 'save', 'site'],
     'POST /api/site/logo'             => [SiteController::class, 'uploadLogo', 'site'],
+    'POST /api/site/twin-model'       => [SiteController::class, 'uploadTwinModel', 'site'],
 ];

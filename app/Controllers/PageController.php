@@ -53,6 +53,18 @@ class PageController
         View::render('issue-export', ['menuKey' => 'issue-export', 'hideSidebar' => true]);
     }
 
+    /** 数字孪生平台（独立模块页，不显示侧边栏） */
+    public function twin(): void
+    {
+        View::render('twin', ['menuKey' => 'twin', 'hideSidebar' => true]);
+    }
+
+    /** 施工画面（独立模块页，不显示侧边栏） */
+    public function construction(): void
+    {
+        View::render('construction', ['menuKey' => 'construction', 'hideSidebar' => true]);
+    }
+
     /** 用户中心（需 user 权限） */
     public function user(): void
     {

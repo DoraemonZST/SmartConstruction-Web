@@ -34,6 +34,8 @@ $modules = [
     ['key' => 'acoustic',     'name' => '空鼓声学检测', 'url' => '/acoustic',     'icon' => '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'],
     ['key' => 'detect',       'name' => '画面检测',     'url' => '/detect',       'icon' => '<rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>'],
     ['key' => 'issue-export', 'name' => '问题导出',     'url' => '/issue-export', 'icon' => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 12v6"/><path d="M9 15l3 3 3-3"/>'],
+    ['key' => 'twin',         'name' => '数字孪生平台', 'url' => '/twin',         'icon' => '<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12"/><path d="M21 7l-9 5-9-5"/>'],
+    ['key' => 'construction', 'name' => '施工画面',     'url' => '/construction', 'icon' => '<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>'],
 ];
 ?>
 <!DOCTYPE html>

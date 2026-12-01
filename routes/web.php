@@ -15,6 +15,8 @@ return [
     'GET  /acoustic'      => [PageController::class, 'acoustic'],
     'GET  /detect'        => [PageController::class, 'detect'],
     'GET  /issue-export'  => [PageController::class, 'issueExport'],
+    'GET  /twin'          => [PageController::class, 'twin'],
+    'GET  /construction'  => [PageController::class, 'construction'],
 
     // 用户中心 / 站点管理
     'GET  /user'      => [PageController::class, 'user'],

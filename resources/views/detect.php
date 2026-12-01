@@ -40,6 +40,20 @@ $detectStreamUrl = SiteConfig::get('detect_stream_url', 'http://127.0.0.1:8080/s
         </svg>
         <span>复位</span>
       </button>
+      <span class="detect-ctrl-sep"></span>
+      <button class="detect-btn active" id="detectRatio169Btn" title="视频画面 16:9 布局">
+        <span>16:9</span>
+      </button>
+      <button class="detect-btn" id="detectRatio43Btn" title="视频画面 4:3 布局">
+        <span>4:3</span>
+      </button>
+      <span class="detect-ctrl-sep"></span>
+      <button class="detect-btn" id="detectReportBtn" title="问题上报">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        </svg>
+        <span>问题上报</span>
+      </button>
     </div>
   </div>
 
@@ -54,4 +68,37 @@ $detectStreamUrl = SiteConfig::get('detect_stream_url', 'http://127.0.0.1:8080/s
       <div class="detect-alert-empty" id="detectAlertEmpty">暂无检测提示，正在监听视频流…</div>
     </div>
   </aside>
+
+  <!-- 问题上报弹窗 -->
+  <div class="detect-report-mask" id="detectReportMask">
+    <div class="detect-report-modal">
+      <div class="detect-report-head">
+        <i class="title-bar"></i>问题上报
+        <button class="detect-report-close" id="detectReportClose" title="关闭">×</button>
+      </div>
+      <div class="detect-report-body">
+        <div class="detect-report-row">
+          <label>问题类型</label>
+          <select id="drType">
+            <option value="空鼓">空鼓</option>
+            <option value="裂缝">裂缝</option>
+            <option value="渗漏">渗漏</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div class="detect-report-row">
+          <label>问题位置</label>
+          <input type="text" id="drPos" placeholder="如：3 号楼 12F 东侧墙面">
+        </div>
+        <div class="detect-report-row">
+          <label>问题描述</label>
+          <textarea id="drDesc" rows="3" placeholder="补充问题描述…"></textarea>
+        </div>
+      </div>
+      <div class="detect-report-foot">
+        <button class="detect-btn" id="drSubmitBtn">提交上报</button>
+        <button class="detect-btn" id="drCancelBtn">取消</button>
+      </div>
+    </div>
+  </div>
 </div>

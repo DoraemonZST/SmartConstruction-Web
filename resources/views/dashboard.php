@@ -1,7 +1,7 @@
 <?php
 /**
- * 主大屏页面（视频监视）
- * 布局：顶部导航（layout）→ 左侧数据栏 25% + 右侧视频九宫格 75% → 底部工序台账表格（固定高度）
+ * 主大屏页面（数据驾驶舱）
+ * 布局：顶部导航（layout）→ 左侧数据栏 25% + 右侧施工画面入口 75% → 底部工序台账表格（固定高度）
  */
 ?>
 <div class="dash-wrap">
@@ -72,9 +72,28 @@
     </section>
   </aside>
 
-  <!-- ===== 右侧主区：视频监视九宫格 ===== -->
+  <!-- ===== 右侧主区：施工画面入口卡片（多路视频在「施工画面」模块页查看） ===== -->
   <section class="main-col">
-    <div class="video-grid" id="videoGrid"><!-- JS 异步渲染 3×3 视频卡片 --></div>
+    <div class="entry-card">
+      <i class="entry-corner tl"></i><i class="entry-corner tr"></i>
+      <i class="entry-corner bl"></i><i class="entry-corner br"></i>
+      <div class="entry-scan"></div>
+      <div class="entry-inner">
+        <div class="entry-icon">
+          <svg viewBox="0 0 24 24" width="62" height="62" fill="none" stroke="#f7941d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+          </svg>
+        </div>
+        <div class="entry-title">施工画面</div>
+        <div class="entry-desc">多路施工实时视频监控 · 2×2 / 3×3 画面切换<br>支持 rtsp / rtmp / m3u8 / flv / mp4 视频流</div>
+        <a class="entry-btn" href="/construction">
+          <span>进入施工画面</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14M12 5l7 7-7 7"/>
+          </svg>
+        </a>
+      </div>
+    </div>
   </section>
 </div>
 
@@ -108,20 +127,6 @@
   </div>
   <div class="pagination" id="pagination"></div>
 </section>
-
-<!-- ===== 弹窗：通道选择 ===== -->
-<div class="modal-mask" id="channelModal">
-  <div class="modal">
-    <div class="modal-head">
-      <span id="channelModalTitle">通道切换</span>
-      <button class="modal-close" data-close="channelModal">×</button>
-    </div>
-    <div class="modal-body" id="channelList"></div>
-    <div class="modal-foot">
-      <button class="btn btn-blue" data-close="channelModal">关闭</button>
-    </div>
-  </div>
-</div>
 
 <!-- ===== 弹窗：新增报验 ===== -->
 <div class="modal-mask" id="reportModal">

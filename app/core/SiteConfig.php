@@ -10,13 +10,27 @@ class SiteConfig
     /** 默认配置（表中缺失时兜底） */
     private static $defaults = [
         'site_name'    => 'PC端施工平台大屏管理系统',
-        'screen_name'  => '施工平台可视化监管大屏',
+        'screen_name'  => '某小区智慧施工数字孪生平台监管大屏',
         'icp'          => '',
         'logo'         => '',
         'footer_text'  => '建筑工程渗漏/病害治理全流程可视化监管平台',
         'tech_support' => '',
         // 画面检测模块视频流地址（默认 MJPEG 流，可在站点管理页自定义）
         'detect_stream_url' => 'http://127.0.0.1:8080/stream',
+        // 数字孪生平台模型文件 URL（.glb/.gltf，由数字孪生平台页设置菜单上传）
+        'twin_model' => '',
+        // 空鼓声学检测音频切片提交接口地址（接口后续对接，默认留空）
+        'acoustic_api_url' => '',
+        // 施工画面视频流（每行一路，格式「名称,地址」，名称可省略，最多 9 路）
+        'camera_streams' => '',
+        // 视频流转流网关前缀（rtsp/rtmp 流经此转换为 http-flv/hls 播放）
+        'stream_gateway' => '',
+        // 阿里云 OSS 存储桶（数字孪生模型上传用；未配置时模型保存到本地 public/uploads/twin）
+        'oss_access_key_id'     => '',   // AccessKey ID
+        'oss_access_key_secret' => '',   // AccessKey Secret
+        'oss_bucket'            => '',   // 存储桶名称
+        'oss_endpoint'          => '',   // Endpoint，如 oss-cn-hangzhou.aliyuncs.com
+        'oss_cdn_domain'        => '',   // 自定义存储桶域名（可选，生成访问 URL 时优先使用）
     ];
 
     /** 全部配置（含默认值兜底） */
