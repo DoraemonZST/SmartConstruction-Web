@@ -152,7 +152,7 @@ $modules = [
 <script src="/assets/js/flv.min.js"></script>
 <script src="/assets/js/hls.min.js"></script>
 <script src="/assets/js/scale.js"></script>
-<script src="/assets/js/dashboard.js"></script>
+<script src="/assets/js/dashboard.js?v=<?= filemtime(__DIR__ . '/../../public/assets/js/dashboard.js') ?>"></script>
 <script>window.CURRENT_USER = <?= json_encode(['id' => $user['id'] ?? 0, 'username' => $user['username'] ?? '', 'realname' => $user['realname'] ?? '', 'role_id' => $user['role_id'] ?? 0], JSON_UNESCAPED_UNICODE) ?>;</script>
 </body>
 </html>

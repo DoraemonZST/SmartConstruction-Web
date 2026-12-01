@@ -1296,10 +1296,7 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     stage.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x0a1a33, 1.0));
-    var dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-    dirLight.position.set(120, 180, 100);
-    scene.add(dirLight);
+    // 不使用任何光源 / 光影：模型加载时材质转为不受光照的基础材质，整体直接照亮
 
     var grid = new THREE.GridHelper(600, 30, 0x2f7ff5, 0x16345f);
     scene.add(grid);
@@ -1317,6 +1314,7 @@
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      fitModel();   // 视口变化后重新自适应模型大小（保留用户当前旋转 / 缩放）
     }
     resize();
     window.addEventListener('resize', resize);
@@ -1327,9 +1325,29 @@
       renderer.render(scene, camera);
     })();
 
-    // 3) 模型加载（glb/gltf）：自动居中、贴地、适配视野
+    // 3) 模型加载（glb/gltf）：自动居中、贴地，并按视口自适应大小（始终完整显示）
     var currentModel = null;
     var empty = $('twinEmpty');
+    var modelFit = null;   // 模型包围球 { center, radius }：用于视口自适应
+    var fitDistance = 0;   // 当前适配基准距离（换算用户缩放比例用）
+
+    /** 按视口（fov + 宽高比）计算模型完整显示所需的相机距离并定位 */
+    function fitModel() {
+      if (!modelFit) return;
+      var vFov = camera.fov * Math.PI / 180;
+      var hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+      var dist = modelFit.radius / Math.sin(Math.min(vFov, hFov) / 2) * 1.25;
+      // 保留用户当前的缩放比例与观察方向
+      var zoomRatio = fitDistance ? camera.position.distanceTo(controls.target) / fitDistance : 1;
+      fitDistance = dist;
+      var dir = camera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 1e-6) dir.set(1, 0.8, 1);
+      dir.normalize();
+      controls.target.copy(modelFit.center);
+      camera.position.copy(modelFit.center).add(dir.multiplyScalar(dist * zoomRatio));
+      controls.update();
+    }
+
     function loadModel(url) {
       if (!url) return;
       if (empty) { empty.style.display = 'none'; }
@@ -1340,13 +1358,35 @@
         var box = new THREE.Box3().setFromObject(currentModel);
         var size = box.getSize(new THREE.Vector3());
         var center = box.getCenter(new THREE.Vector3());
-        var maxDim = Math.max(size.x, size.y, size.z) || 1;
-        var scale = 200 / maxDim;
+        // 按底面（x/z 最大边）放大到铺满整个场景地面（网格 600 单位）
+        var foot = Math.max(size.x, size.z) || 1;
+        var scale = 600 / foot;
         currentModel.scale.setScalar(scale);
         currentModel.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
         scene.add(currentModel);
-        controls.target.set(0, size.y * scale * 0.4, 0);
-        controls.update();
+        // 无光影：所有网格材质转为不受光照的基础材质（保留贴图 / 颜色），整体直接照亮
+        currentModel.traverse(function (node) {
+          if (!node.isMesh) return;
+          var isArr = Array.isArray(node.material);
+          var list = isArr ? node.material : [node.material];
+          var converted = list.map(function (m) {
+            return new THREE.MeshBasicMaterial({
+              color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+              map: m.map || null,
+              vertexColors: m.vertexColors,
+              transparent: m.transparent,
+              opacity: m.opacity,
+              alphaTest: m.alphaTest,
+              side: m.side,
+              skinning: m.skinning
+            });
+          });
+          node.material = isArr ? converted : converted[0];
+        });
+        var sph = new THREE.Box3().setFromObject(currentModel).getBoundingSphere(new THREE.Sphere());
+        modelFit = { center: sph.center.clone(), radius: sph.radius };
+        fitDistance = 0;
+        fitModel();
       }, undefined, function () {
         if (empty) {
           empty.style.display = '';
@@ -1355,31 +1395,25 @@
       });
     }
 
-    var modelUrl = stage.getAttribute('data-model-url') || '';
-    if (modelUrl) loadModel(modelUrl);
-
-    // 4) 设置菜单：上传模型 → 保存配置 → 主界面立即预览
+    // 4) 设置菜单：选择本地模型文件 → 浏览器内直接解析预览（不上传服务器 / OSS）
     var fileInput = $('twinModelFile');
+    var localModelUrl = '';
     if (fileInput) {
       fileInput.addEventListener('change', function () {
         var file = this.files[0];
-        if (!file) return;
-        var fd = new FormData();
-        fd.append('file', file);
-        api('/api/site/twin-model', { method: 'POST', body: fd }).then(function (data) {
-          return api('/api/site/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ twin_model: data.url })
-          }).then(function () { return data; });
-        }).then(function (data) {
-          stage.setAttribute('data-model-url', data.url);
-          var nameBox = $('twinModelName');
-          if (nameBox) nameBox.textContent = file.name;
-          loadModel(data.url);
-          toast('数字孪生平台模型上传成功');
-        }).catch(function () {});
         this.value = '';
+        if (!file) return;
+        var ext = (file.name.split('.').pop() || '').toLowerCase();
+        if (ext !== 'glb' && ext !== 'gltf') {
+          toast('模型仅支持 glb / gltf 格式（推荐 glb 单文件）');
+          return;
+        }
+        if (localModelUrl) URL.revokeObjectURL(localModelUrl);
+        localModelUrl = URL.createObjectURL(file);
+        var nameBox = $('twinModelName');
+        if (nameBox) nameBox.textContent = file.name;
+        loadModel(localModelUrl);
+        toast('模型已载入，本地预览（未上传服务器）');
       });
     }
   }

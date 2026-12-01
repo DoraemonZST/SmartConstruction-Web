@@ -1,10 +1,10 @@
 <?php
 /**
  * 数字孪生平台模块页（独立模块，不显示侧边栏）
- * 右上角：「数字孪生平台设置」按钮 → 弹出菜单上传数字孪生平台模型（.glb/.gltf）
+ * 右上角：「数字孪生平台设置」按钮 → 弹出菜单选择本地模型文件（.glb/.gltf）
+ * 模型仅在浏览器本地解析预览，不上传服务器 / OSS，刷新页面后需重新选择
  * 主界面：three.js 实时预览小区整体楼栋模型（拖拽旋转 / 滚轮缩放）
  */
-$twinModel = SiteConfig::get('twin_model', '');
 ?>
 <div class="twin-wrap">
   <!-- 右上角：数字孪生平台设置按钮 -->
@@ -18,25 +18,25 @@ $twinModel = SiteConfig::get('twin_model', '');
     </button>
   </div>
 
-  <!-- 设置弹出菜单：上传数字孪生平台模型 -->
+  <!-- 设置弹出菜单：选择本地模型直接预览 -->
   <div class="twin-settings" id="twinSettings">
     <div class="twin-settings-head">数字孪生平台设置</div>
     <div class="twin-settings-body">
       <div class="twin-settings-row">
         <label>当前模型</label>
-        <div class="twin-model-name" id="twinModelName" title="<?= htmlspecialchars($twinModel, ENT_QUOTES) ?>"><?= $twinModel !== '' ? htmlspecialchars(basename($twinModel)) : '暂未上传模型' ?></div>
+        <div class="twin-model-name" id="twinModelName">未选择模型</div>
       </div>
       <div class="twin-settings-row">
-        <label>上传模型</label>
+        <label>选择本地模型</label>
         <input type="file" id="twinModelFile" accept=".glb,.gltf">
       </div>
-      <p class="twin-settings-tip">支持 glb / gltf 格式（推荐 glb 单文件），不超过 200MB；上传后主界面立即实时预览</p>
+      <p class="twin-settings-tip">支持 glb / gltf 格式（推荐 glb 单文件），文件仅在浏览器本地解析预览，不上传服务器或 OSS；刷新页面后需重新选择</p>
     </div>
   </div>
 
   <!-- 主界面：小区整体楼栋模型实时预览 -->
-  <div class="twin-stage" id="twinStage" data-model-url="<?= htmlspecialchars($twinModel, ENT_QUOTES) ?>">
-    <div class="twin-empty" id="twinEmpty">暂未上传数字孪生平台模型<br>请点击右上角「数字孪生平台设置」上传小区整体楼栋模型（.glb / .gltf）</div>
+  <div class="twin-stage" id="twinStage">
+    <div class="twin-empty" id="twinEmpty">暂未加载模型<br>请点击右上角「数字孪生平台设置」选择本地模型文件（.glb / .gltf）直接预览</div>
   </div>
 </div>
 
