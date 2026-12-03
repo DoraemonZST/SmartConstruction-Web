@@ -44,7 +44,7 @@ $modules = [
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= htmlspecialchars($site['site_name']) ?></title>
-<link rel="stylesheet" href="/assets/css/dashboard.css">
+<link rel="stylesheet" href="/assets/css/dashboard.css?v=<?= filemtime(__DIR__ . '/../../public/assets/css/dashboard.css') ?>">
 </head>
 <body>
 <!-- 大屏画布：1920×1080 固定设计稿，JS 等比缩放铺满 -->

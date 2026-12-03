@@ -704,7 +704,7 @@ html, body {
 .channel-item .ch-status { font-size: 12px; }
 
 /* 表单 */
-.form-item { margin-bottom: 14px; display: flex; align-items: center; gap: 12px; }
+.form-item { margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .form-item label { width: 90px; color: #9fb8e0; font-size: 13px; text-align: right; }
 .form-item input, .form-item select {
   flex: 1;
@@ -852,7 +852,7 @@ html, body {
   border-bottom: 1px solid rgba(47, 127, 245, .18);
 }
 .panel-header h2 { font-size: 15px; color: #fff; }
-.site-form { width: 560px; }
+.site-form { width: 760px; }
 /* 站点管理：左侧子菜单 + 右侧配置区 */
 .site-layout { display: flex; align-items: flex-start; gap: 24px; padding: 24px 28px; }
 .site-menu {
@@ -883,6 +883,7 @@ html, body {
   font-size: 13px;
 }
 .form-tip { margin: 6px 0 0; font-size: 12px; color: #6c86ad; }
+.form-item .form-tip { width: 100%; margin: 0 0 0 102px; }
 .row-actions { white-space: nowrap; }
 .row-actions .btn { margin-right: 6px; }
 .btn-sm {
@@ -1188,108 +1189,327 @@ html, body {
 .detect-alert-time { margin-top: 6px; font-size: 11px; color: #6c86ad; }
 
 /* ===================== 数字孪生平台模块页 ===================== */
-.twin-wrap {
+/* ===================== 数字孪生监控平台（施工行业版） ===================== */
+.twin-page {
   flex: 1;
   min-height: 0;
-  position: relative;
   display: flex;
+  flex-direction: column;
 }
-.twin-stage {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  background: #050d1c;
-  border: 1px solid rgba(47, 127, 245, .3);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.twin-stage canvas { display: block; width: 100%; height: 100%; }
-.twin-empty {
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  color: #6c86ad;
-  font-size: 15px;
-  line-height: 2.1;
-  text-align: center;
-  letter-spacing: 1px;
-  z-index: 1;
-  pointer-events: none;
-}
-/* 右上角：数字孪生平台设置按钮 */
-.twin-toolbar {
-  position: absolute;
-  top: 14px; right: 14px;
-  z-index: 5;
-}
-.twin-settings-btn { height: 36px; }
-/* 设置弹出菜单 */
-.twin-settings {
-  position: absolute;
-  top: 58px; right: 14px;
-  width: 320px;
-  background: linear-gradient(180deg, rgba(16, 38, 74, .97), rgba(11, 26, 52, .97));
-  border: 1px solid rgba(47, 127, 245, .45);
-  border-radius: 6px;
-  box-shadow: 0 0 22px rgba(0, 0, 0, .55);
-  z-index: 6;
-  display: none;
-}
-.twin-settings.show { display: block; animation: twinMenuIn .22s ease; }
-@keyframes twinMenuIn {
-  from { opacity: 0; transform: translateY(-8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.twin-settings-head {
-  height: 42px;
+
+/* —— 顶部标题栏 —— */
+.twin-topbar {
+  flex: none;
   display: flex;
   align-items: center;
-  padding: 0 14px;
-  font-size: 14px;
+  justify-content: space-between;
+  height: 48px;
+  padding: 0 18px;
+  background: linear-gradient(180deg, rgba(13, 34, 71, .95), rgba(10, 26, 54, .92));
+  border-bottom: 1px solid rgba(247, 148, 29, .35);
+}
+.twin-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.twin-topbar-icon {
+  color: #f7941d;
+  flex: none;
+}
+.twin-topbar-title {
+  font-size: 16px;
   font-weight: 700;
   color: #fff;
-  border-bottom: 1px solid rgba(47, 127, 245, .18);
+  letter-spacing: 2px;
+  text-shadow: 0 0 12px rgba(247, 148, 29, .45);
 }
-.twin-settings-body { padding: 14px; }
-.twin-settings-row { margin-bottom: 12px; }
-.twin-settings-row label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 13px;
+.twin-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.twin-topbar-time {
+  font-size: 14px;
   color: #9fb8e0;
+  font-variant-numeric: tabular-nums;
 }
-.twin-model-name {
-  height: 32px;
-  line-height: 32px;
-  padding: 0 10px;
-  font-size: 13px;
-  color: #cfe0ff;
-  background: rgba(21, 48, 92, .45);
-  border: 1px solid rgba(47, 127, 245, .25);
-  border-radius: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.twin-settings-row input[type=file] {
-  width: 100%;
-  color: #cfe0ff;
-  font-size: 13px;
-}
-.twin-settings-row input[type=file]::file-selector-button {
+.twin-topbar-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   height: 30px;
   padding: 0 12px;
+  color: #ffd27a;
+  font-size: 13px;
+  background: rgba(247, 148, 29, .15);
+  border: 1px solid rgba(247, 148, 29, .4);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all .2s;
+}
+.twin-topbar-btn:hover {
+  background: rgba(247, 148, 29, .3);
+  color: #fff;
+  border-color: #f7941d;
+}
+
+/* —— 主体区域 —— */
+.twin-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 0;
+}
+
+/* —— 左侧面板 —— */
+.twin-panel {
+  flex: none;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+  background: rgba(8, 22, 45, .75);
+  border-right: 1px solid rgba(47, 127, 245, .18);
+}
+.twin-panel-right {
+  border-right: none;
+  border-left: 1px solid rgba(47, 127, 245, .18);
+}
+
+.twin-panel-section {
+  background: rgba(13, 34, 71, .5);
+  border: 1px solid rgba(47, 127, 245, .18);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.twin-panel-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffd27a;
+  background: rgba(247, 148, 29, .1);
+  border-bottom: 1px solid rgba(247, 148, 29, .15);
+}
+.twin-panel-sec-icon {
+  color: #f7941d;
+  flex: none;
+}
+.twin-panel-body { padding: 10px; }
+
+/* 项目信息行 */
+.twin-info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(47, 127, 245, .08);
+}
+.twin-info-row:last-child { border-bottom: none; }
+.twin-info-label {
+  font-size: 12px;
+  color: #6c86ad;
+}
+.twin-info-val {
+  font-size: 12px;
+  color: #cfe0ff;
+  text-align: right;
+}
+
+/* 施工阶段标签 */
+.twin-badge {
+  display: inline-block;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: 3px;
+}
+.twin-badge-progress {
+  color: #ffd27a;
+  background: rgba(247, 148, 29, .18);
+  border: 1px solid rgba(247, 148, 29, .3);
+}
+
+/* 模型状态 */
+.twin-model-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #9fb8e0;
+}
+.twin-model-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.twin-model-dot.offline { background: #6c86ad; }
+.twin-model-dot.online { background: #2ecc71; box-shadow: 0 0 6px rgba(46, 204, 113, .6); }
+
+/* 上传按钮 */
+.twin-upload-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
   color: #fff;
   font-size: 13px;
+  cursor: pointer;
   background: linear-gradient(180deg, #f7a83c 0%, #f7941d 55%, #e07b00 100%);
   border: 1px solid #ffc069;
   border-radius: 4px;
-  cursor: pointer;
+  transition: all .2s;
 }
-.twin-settings-tip {
+.twin-upload-btn:hover {
+  box-shadow: 0 0 14px rgba(247, 148, 29, .5);
+}
+
+.twin-upload-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: #5c7aa0;
+  line-height: 1.7;
+}
+
+/* —— 中间 3D 视口 —— */
+.twin-viewport {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: #050d1c;
+  overflow: hidden;
+}
+.twin-viewport canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+
+/* 空状态 */
+.twin-viewport-empty {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  z-index: 1;
+  pointer-events: none;
+}
+.twin-empty-icon {
+  color: rgba(47, 127, 245, .25);
+  margin-bottom: 14px;
+}
+.twin-empty-title {
+  font-size: 17px;
+  color: #6c86ad;
+  margin-bottom: 8px;
+  letter-spacing: 2px;
+}
+.twin-empty-hint {
+  font-size: 13px;
+  color: #4a658a;
+}
+
+/* —— 右侧监控面板 —— */
+
+/* 状态卡片网格 */
+.twin-status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px;
+}
+.twin-status-card {
+  text-align: center;
+  padding: 10px 6px;
+  background: rgba(10, 26, 51, .6);
+  border: 1px solid rgba(47, 127, 245, .15);
+  border-radius: 4px;
+}
+.twin-status-num {
+  font-size: 22px;
+  font-weight: 700;
+  color: #cfe0ff;
+  line-height: 1.3;
+}
+.twin-status-num.twin-c-green { color: #2ecc71; }
+.twin-status-num.twin-c-orange { color: #f7941d; }
+.twin-status-label {
+  font-size: 11px;
+  color: #6c86ad;
+  margin-top: 2px;
+}
+
+/* 施工进度列表 */
+.twin-progress-list { padding: 10px; }
+.twin-progress-item { margin-bottom: 12px; }
+.twin-progress-item:last-child { margin-bottom: 0; }
+.twin-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.twin-progress-head span:first-child { color: #9fb8e0; }
+.twin-progress-head span:last-child { color: #ffd27a; font-weight: 700; }
+.twin-progress-bar {
+  height: 6px;
+  background: rgba(47, 127, 245, .15);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.twin-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #2ecc71, #27ae60);
+  transition: width .6s ease;
+}
+.twin-progress-fill.twin-pf-orange {
+  background: linear-gradient(90deg, #f7a83c, #f7941d);
+}
+.twin-progress-fill.twin-pf-blue {
+  background: linear-gradient(90deg, #2f7ff5, #1a5fc4);
+}
+
+/* 告警列表 */
+.twin-alert-list { padding: 10px; }
+.twin-alert-empty {
+  font-size: 12px;
+  color: #5c7aa0;
+  text-align: center;
+  padding: 12px 0;
+}
+
+/* —— 底部状态栏 —— */
+.twin-bottombar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 30px;
+  padding: 0 18px;
+  background: rgba(8, 20, 42, .9);
+  border-top: 1px solid rgba(47, 127, 245, .18);
+}
+.twin-bottombar-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   color: #6c86ad;
-  line-height: 1.8;
+}
+.twin-bottombar-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: #2ecc71;
+  box-shadow: 0 0 6px rgba(46, 204, 113, .5);
 }
 
 /* ===================== 空鼓声学检测模块页 ===================== */
