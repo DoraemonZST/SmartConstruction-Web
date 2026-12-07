@@ -1080,6 +1080,7 @@
    * 状态数据：每 0.5 秒轮询 YOLO 状态 API（{detect_api_url}/api/status），latest_result 驱动检测提示
    * 视频自适应满屏（object-fit: contain），保留旋转/镜像/复位控制
    * 右侧「空鼓检测提示」面板无提示时整体隐藏（视频自动占满），有提示时出现
+   * 同一空鼓目标只提示一次（检测框位置去重），提示列表最多保留 20 条、超出自动移除最旧
    */
   function initDetect() {
     var stage = document.querySelector('.detect-stage');
@@ -1159,6 +1160,7 @@
     var sidebar = document.querySelector('.detect-sidebar');
     var lastFrameId = -1;      // 防重复推送
     var lastIssueTime = 0;     // 连续空鼓报告节流（3s 内不重复记录）
+    var alertedTargets = [];   // 已提示过的目标位置（同一目标不重复提示）
 
     function setStatus(state, text) {
       if (statusDot) { statusDot.className = 'detect-status-dot ' + state; }
@@ -1175,7 +1177,7 @@
         '<div class="detect-alert-row"><span class="k">空鼓位置：</span><span class="v">' + esc(item.position || '-') + '</span></div>' +
         (item.time ? '<div class="detect-alert-time">' + esc(item.time) + '</div>' : '');
       list.appendChild(el);
-      if (list.children.length > 50) list.removeChild(list.firstElementChild); // 保留最近 50 条
+      if (list.children.length > 20) list.removeChild(list.firstElementChild); // 最多保留最近 20 条，超出自动移除最旧
       updateSidebar();
       if (!silent) {
         IssueStore.add({
@@ -1187,6 +1189,20 @@
       }
     }
     window.pushDetectAlert = pushDetectAlert;
+
+    /** 已提示目标去重：检测框中心点与已提示目标足够接近（半个目标尺寸内）视为同一目标，不再重复提示 */
+    function isSameTarget(d) {
+      var cx = (d.x || 0) + (d.w || 0) / 2;
+      var cy = (d.y || 0) + (d.h || 0) / 2;
+      for (var i = 0; i < alertedTargets.length; i++) {
+        var t = alertedTargets[i];
+        var dx = cx - (t.x + t.w / 2);
+        var dy = cy - (t.y + t.h / 2);
+        var tol = Math.max(d.w || 0, d.h || 0, t.w, t.h) * 0.5;
+        if (Math.sqrt(dx * dx + dy * dy) <= tol) return true;
+      }
+      return false;
+    }
 
     /** 右侧「空鼓检测提示」面板：无提示时整体隐藏（视频自动占满），有提示时出现 */
     function updateSidebar() {
@@ -1207,36 +1223,44 @@
         if (r && r.frame_id !== lastFrameId) {
           lastFrameId = r.frame_id;
           if (r.has_hollow) {
-            var count = r.hollow_count || 0;
-            var ratioPct = r.total_hollow_ratio_pct || '0%';
             var detections = r.detections || [];
-            // 用本轮最大面积 + 首个坐标作为概要
-            var maxArea = 0, firstX = 0, firstY = 0;
-            if (detections.length > 0) {
-              maxArea = detections[0].area || 0;
-              firstX = detections[0].x || 0;
-              firstY = detections[0].y || 0;
+            // 同一目标只提示一次：过滤出未提示过的新目标
+            var newOnes = detections.filter(function (d) { return !isSameTarget(d); });
+            if (newOnes.length > 0) {
+              // 登记新目标（上限 100，防止缓存无限增长）
+              newOnes.forEach(function (d) {
+                alertedTargets.push({ x: d.x || 0, y: d.y || 0, w: d.w || 0, h: d.h || 0 });
+              });
+              if (alertedTargets.length > 100) alertedTargets.splice(0, alertedTargets.length - 100);
+
+              // 统计只算本轮新目标
+              var count = newOnes.length;
+              var newArea = 0, maxArea = 0, firstX = 0, firstY = 0;
+              newOnes.forEach(function (d) {
+                newArea += d.area || 0;
+                if ((d.area || 0) > maxArea) {
+                  maxArea = d.area || 0;
+                  firstX = d.x || 0;
+                  firstY = d.y || 0;
+                }
+              });
+              var ratioPct = r.frame_area
+                ? (newArea / r.frame_area * 100).toFixed(2) + '%'
+                : (r.total_hollow_ratio_pct || '0%');
+
+              var now = Date.now();
+              var silent = (now - lastIssueTime) < 3000; // 3 秒内不重复记录到问题仓库
+              if (!silent) lastIssueTime = now;
+
+              pushDetectAlert({
+                size: count + ' 处空鼓（总面积 ' + ratioPct + '，最大 ' + Math.round(maxArea) + ' px²）',
+                position: '坐标 (' + Math.round(firstX) + ', ' + Math.round(firstY) + ')',
+                time: new Date().toLocaleTimeString('zh-CN')
+              }, silent);
+
+              // 全屏告警闪烁（空鼓检测到时的视觉强调）
+              if (stage) { stage.classList.add('alert-flash'); setTimeout(function () { stage.classList.remove('alert-flash'); }, 600); }
             }
-            for (var i = 1; i < detections.length; i++) {
-              if ((detections[i].area || 0) > maxArea) {
-                maxArea = detections[i].area || 0;
-                firstX = detections[i].x || 0;
-                firstY = detections[i].y || 0;
-              }
-            }
-
-            var now = Date.now();
-            var silent = (now - lastIssueTime) < 3000; // 3 秒内不重复记录到问题仓库
-            if (!silent) lastIssueTime = now;
-
-            pushDetectAlert({
-              size: count + ' 处空鼓（总面积 ' + ratioPct + '，最大 ' + Math.round(maxArea) + ' px²）',
-              position: '坐标 (' + Math.round(firstX) + ', ' + Math.round(firstY) + ')',
-              time: new Date().toLocaleTimeString('zh-CN')
-            }, silent);
-
-            // 全屏告警闪烁（空鼓检测到时的视觉强调）
-            if (stage) { stage.classList.add('alert-flash'); setTimeout(function () { stage.classList.remove('alert-flash'); }, 600); }
           }
         }
       }).catch(function () {
@@ -1254,6 +1278,7 @@
     if (clearBtn) {
       clearBtn.addEventListener('click', function () {
         list.querySelectorAll('.detect-alert').forEach(function (n) { n.remove(); });
+        alertedTargets = []; // 清空后允许目标重新提示
         if (emptyEl) emptyEl.style.display = '';
         updateSidebar();
       });
