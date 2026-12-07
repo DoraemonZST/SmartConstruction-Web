@@ -1,17 +1,18 @@
 <?php
 /**
  * 画面检测模块页（独立模块，不显示侧边栏）
- * 左侧：实时视频画面（默认 http://127.0.0.1:8080/stream，站点管理可自定义）
- *       左下角设置按钮：点击旋转画面 90°
- * 右侧：空鼓检测提示弹窗（检测到空鼓特征 / 空鼓大小 / 空鼓位置）
+ * 左侧：YOLO 实时视频画面（MJPEG，从 detect_api_url 拉取，默认 http://127.0.0.1:5000，站点管理可自定义）
+ *       左下角设置按钮：旋转 / 镜像 / 复位
+ *       视频画面自动占满舞台，实时拉伸适配
+ * 右侧：空鼓检测提示弹窗（JS 轮询 YOLO API 自动推送）
  */
-$detectStreamUrl = SiteConfig::get('detect_stream_url', 'http://127.0.0.1:8080/stream');
+$detectApiUrl = SiteConfig::get('detect_api_url', 'http://127.0.0.1:5000');
 ?>
 <div class="detect-wrap">
   <!-- 左侧：视频画面区 -->
-  <div class="detect-stage" data-stream-url="<?= htmlspecialchars($detectStreamUrl, ENT_QUOTES) ?>">
+  <div class="detect-stage" data-api-url="<?= htmlspecialchars($detectApiUrl, ENT_QUOTES) ?>">
     <div class="detect-player" id="detectPlayer">
-      <!-- JS 按流格式渲染 <img>（MJPEG）或 <video>（m3u8/flv/mp4） -->
+      <!-- JS 渲染 MJPEG <img>（从 {api_url}/video 拉取） -->
     </div>
 
     <!-- 左下角：旋转设置按钮 -->
@@ -41,19 +42,18 @@ $detectStreamUrl = SiteConfig::get('detect_stream_url', 'http://127.0.0.1:8080/s
         <span>复位</span>
       </button>
       <span class="detect-ctrl-sep"></span>
-      <button class="detect-btn active" id="detectRatio169Btn" title="视频画面 16:9 布局">
-        <span>16:9</span>
-      </button>
-      <button class="detect-btn" id="detectRatio43Btn" title="视频画面 4:3 布局">
-        <span>4:3</span>
-      </button>
-      <span class="detect-ctrl-sep"></span>
       <button class="detect-btn" id="detectReportBtn" title="问题上报">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
         </svg>
         <span>问题上报</span>
       </button>
+    </div>
+
+    <!-- 右上角：YOLO 检测服务状态指示灯 -->
+    <div class="detect-status" id="detectStatus">
+      <span class="detect-status-dot off" id="detectStatusDot"></span>
+      <span class="detect-status-text" id="detectStatusText">检测服务未连接</span>
     </div>
   </div>
 
@@ -64,7 +64,7 @@ $detectStreamUrl = SiteConfig::get('detect_stream_url', 'http://127.0.0.1:8080/s
       <button class="detect-side-clear" id="detectClearBtn" title="清空提示">清空</button>
     </div>
     <div class="detect-alert-list" id="detectAlertList">
-      <!-- JS 实时插入检测提示弹窗 -->
+      <!-- JS 实时插入 YOLO 检测提示弹窗 -->
       <div class="detect-alert-empty" id="detectAlertEmpty">暂无检测提示，正在监听视频流…</div>
     </div>
   </aside>

@@ -89,6 +89,11 @@
       <div class="site-sec" id="secApi">
         <div class="site-form">
           <div class="form-item">
+            <label>YOLO 画面检测接口</label>
+            <input type="text" id="scDetectApiUrl" placeholder="http://127.0.0.1:5000">
+            <p class="form-tip">YOLO 墙体空鼓检测服务地址，画面检测页从此地址拉取 MJPEG 视频流（/video）和实时检测结果（/api/detect）</p>
+          </div>
+          <div class="form-item">
             <label>空鼓音频提交接口</label>
             <input type="text" id="scAcousticApiUrl" placeholder="如：http://xxx.com/api/acoustic/upload">
             <p class="form-tip">空鼓声学检测音频切片的后台提交接口地址，接口后续对接，可先留空</p>

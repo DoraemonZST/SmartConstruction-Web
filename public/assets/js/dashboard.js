@@ -1020,6 +1020,7 @@
       $('scFooterText').value = map.footer_text || '';
       $('scTechSupport').value = map.tech_support || '';
       $('scDetectStreamUrl').value = map.detect_stream_url || '';
+      $('scDetectApiUrl').value = map.detect_api_url || '';
       $('scAcousticApiUrl').value = map.acoustic_api_url || '';
       $('scCameraStreams').value = map.camera_streams || '';
       $('scStreamGateway').value = map.stream_gateway || '';
@@ -1057,6 +1058,7 @@
             footer_text: $('scFooterText').value,
             tech_support: $('scTechSupport').value,
             detect_stream_url: $('scDetectStreamUrl').value,
+            detect_api_url: $('scDetectApiUrl').value,
             acoustic_api_url: $('scAcousticApiUrl').value,
             camera_streams: $('scCameraStreams').value,
             stream_gateway: $('scStreamGateway').value,
@@ -1073,71 +1075,28 @@
     });
   }
 
-  /* ===================== 画面检测模块页 ===================== */
+  /* ===================== 画面检测模块页 =====================
+   * 视频源：YOLO 检测服务 MJPEG 流（{detect_api_url}/video）
+   * 检测数据：轮询 YOLO API（{detect_api_url}/api/detect，1.5 秒/次）
+   * 视频自适应满屏（object-fit: contain），保留旋转/镜像/复位控制
+   */
   function initDetect() {
     var stage = document.querySelector('.detect-stage');
     if (!stage) return;
 
-    // 1) 渲染视频画面（按流格式：m3u8→hls / flv→flv.js / mp4→原生 / 其余默认 MJPEG <img>）
-    var url = stage.getAttribute('data-stream-url') || '';
+    // 1) 获取 YOLO API 基础地址并渲染 MJPEG 视频画面
+    var apiUrl = (stage.getAttribute('data-api-url') || 'http://127.0.0.1:5000').replace(/\/+$/, '');
     var player = $('detectPlayer');
-    var lower = url.toLowerCase();
-    var isVideo = lower.indexOf('.m3u8') > -1 || lower.indexOf('.flv') > -1 || lower.indexOf('.mp4') > -1;
+    var img = document.createElement('img');
+    img.src = apiUrl + '/video';
+    img.alt = '检测画面';
+    player.appendChild(img);
 
-    if (isVideo) {
-      var video = document.createElement('video');
-      video.autoplay = true; video.muted = true; video.playsInline = true; video.loop = true;
-      player.appendChild(video);
-      if (lower.indexOf('.flv') > -1 && window.flvjs && flvjs.isSupported()) {
-        var f = flvjs.createPlayer({ type: 'flv', url: url, isLive: true });
-        f.attachMediaElement(video); f.load(); f.play();
-      } else if (lower.indexOf('.m3u8') > -1) {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = url;
-        } else if (window.Hls && Hls.isSupported()) {
-          var hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
-        } else {
-          video.src = url;
-        }
-      } else {
-        video.src = url;
-      }
-    } else {
-      var img = document.createElement('img');
-      img.src = url;
-      img.alt = '检测画面';
-      player.appendChild(img);
-    }
-
-    // 2) 布局比例：16:9 / 4:3（画面框按舞台尺寸等比适配）
-    var ratioMode = '169';
+    // 2) 视频画面自适应占满舞台（已用 CSS object-fit: contain）
     function fitFrame() {
-      var ar = ratioMode === '43' ? 4 / 3 : 16 / 9;
-      var sw = stage.clientWidth, sh = stage.clientHeight;
-      var w = Math.min(sw, sh * ar);
-      player.style.width = w + 'px';
-      player.style.height = (w / ar) + 'px';
       applyRotation();
     }
-    var r169 = $('detectRatio169Btn'), r43 = $('detectRatio43Btn');
-    if (r169) {
-      r169.addEventListener('click', function () {
-        ratioMode = '169';
-        r169.classList.add('active');
-        if (r43) r43.classList.remove('active');
-        fitFrame();
-      });
-    }
-    if (r43) {
-      r43.addEventListener('click', function () {
-        ratioMode = '43';
-        r43.classList.add('active');
-        if (r169) r169.classList.remove('active');
-        fitFrame();
-      });
-    }
     window.addEventListener('resize', fitFrame);
-    fitFrame();
 
     // 3) 旋转 / 镜像反转 / 复位（左下角按钮）
     var rot = 0;
@@ -1148,9 +1107,9 @@
       var parts = [];
       if (rot) parts.push('rotate(' + rot + 'deg)');
       if (flipped) parts.push('scaleX(-1)');
+      // 旋转 90° 后宽高互换，按舞台尺寸缩放到刚好容纳
       var isVertical = Math.abs(rot % 180) === 90;
       if (isVertical) {
-        // 旋转后宽高互换，按舞台尺寸缩放到刚好容纳
         var sw = stage.clientWidth, sh = stage.clientHeight;
         var cw = media.offsetWidth, ch = media.offsetHeight;
         if (cw && ch) {
@@ -1191,11 +1150,21 @@
       });
     }
 
-    // 4) 检测提示弹窗（右侧）
+    // 4) YOLO 检测服务轮询（1.5 秒/次）
+    var statusDot = $('detectStatusDot');
+    var statusText = $('detectStatusText');
     var list = $('detectAlertList');
-    var empty = $('detectAlertEmpty');
+    var emptyEl = $('detectAlertEmpty');
+    var lastFrameId = -1;      // 防重复推送
+    var lastIssueTime = 0;     // 连续空鼓报告节流（3s 内不重复记录）
+
+    function setStatus(state, text) {
+      if (statusDot) { statusDot.className = 'detect-status-dot ' + state; }
+      if (statusText) { statusText.textContent = text; }
+    }
+
     function pushDetectAlert(item, silent) {
-      if (empty) empty.style.display = 'none';
+      if (emptyEl) emptyEl.style.display = 'none';
       var el = document.createElement('div');
       el.className = 'detect-alert';
       el.innerHTML =
@@ -1204,7 +1173,7 @@
         '<div class="detect-alert-row"><span class="k">空鼓位置：</span><span class="v">' + esc(item.position || '-') + '</span></div>' +
         (item.time ? '<div class="detect-alert-time">' + esc(item.time) + '</div>' : '');
       list.appendChild(el);
-      // 真实检测源推送的提示自动汇入问题记录（供问题导出页汇总），silent 仅展示不记录
+      if (list.children.length > 50) list.removeChild(list.firstElementChild); // 保留最近 50 条
       if (!silent) {
         IssueStore.add({
           source: '画面检测',
@@ -1214,19 +1183,69 @@
         });
       }
     }
-    // 暴露给后续检测数据源（轮询 / WebSocket）调用
     window.pushDetectAlert = pushDetectAlert;
 
+    function pollYolo() {
+      fetch(apiUrl + '/api/detect').then(function (res) {
+        return res.json();
+      }).then(function (data) {
+        if (!data) { setStatus('off', '检测服务未返回数据'); return; }
+        setStatus('on', '检测服务已连接 · ' + (data.frame_id || 0) + ' 帧');
+
+        // 新帧 + 检测到空鼓 → 推送提示弹窗 + 汇入问题记录
+        if (data.frame_id !== lastFrameId && data.has_hollow) {
+          lastFrameId = data.frame_id;
+          var count = data.hollow_count || 0;
+          var ratioPct = data.total_hollow_ratio_pct || '0%';
+          var detections = data.detections || [];
+          // 用本轮最大面积 + 首个坐标作为概要
+          var maxArea = 0, firstX = 0, firstY = 0;
+          if (detections.length > 0) {
+            maxArea = detections[0].area || 0;
+            firstX = detections[0].x || 0;
+            firstY = detections[0].y || 0;
+          }
+          for (var i = 1; i < detections.length; i++) {
+            if ((detections[i].area || 0) > maxArea) {
+              maxArea = detections[i].area || 0;
+              firstX = detections[i].x || 0;
+              firstY = detections[i].y || 0;
+            }
+          }
+
+          var now = Date.now();
+          var silent = (now - lastIssueTime) < 3000; // 3 秒内不重复记录到问题仓库
+          if (!silent) lastIssueTime = now;
+
+          pushDetectAlert({
+            size: count + ' 处空鼓（总面积 ' + ratioPct + '，最大 ' + Math.round(maxArea) + ' px²）',
+            position: '坐标 (' + Math.round(firstX) + ', ' + Math.round(firstY) + ')',
+            time: new Date().toLocaleTimeString('zh-CN')
+          }, silent);
+
+          // 全屏告警闪烁（空鼓检测到时的视觉强调）
+          if (stage) { stage.classList.add('alert-flash'); setTimeout(function () { stage.classList.remove('alert-flash'); }, 600); }
+        } else if (data.frame_id !== lastFrameId) {
+          lastFrameId = data.frame_id;
+        }
+      }).catch(function () {
+        setStatus('off', '检测服务连接失败');
+      });
+    }
+
+    // 启动轮询前先尝试一次连接
+    setStatus('off', '检测服务未连接');
+    pollYolo();
+    setInterval(pollYolo, 1500);
+
+    // 清空提示列表
     var clearBtn = $('detectClearBtn');
     if (clearBtn) {
       clearBtn.addEventListener('click', function () {
         list.querySelectorAll('.detect-alert').forEach(function (n) { n.remove(); });
-        if (empty) empty.style.display = '';
+        if (emptyEl) emptyEl.style.display = '';
       });
     }
-
-    // 初始示例提示（无真实检测源时展示弹窗样式，接入检测接口后由 pushDetectAlert 推送；silent 不计入问题记录）
-    pushDetectAlert({ size: '约 0.32 ㎡', position: '3 号楼 12F 东侧墙面', time: new Date().toLocaleTimeString('zh-CN') }, true);
 
     // 5) 问题上报弹窗
     var reportMask = $('detectReportMask');

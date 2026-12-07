@@ -34,7 +34,7 @@ class SiteController
     {
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
         $data  = [];
-        foreach (['site_name', 'screen_name', 'icp', 'logo', 'footer_text', 'tech_support', 'detect_stream_url', 'twin_model', 'acoustic_api_url', 'camera_streams', 'stream_gateway', 'oss_access_key_id', 'oss_access_key_secret', 'oss_bucket', 'oss_endpoint', 'oss_cdn_domain'] as $key) {
+        foreach (['site_name', 'screen_name', 'icp', 'logo', 'footer_text', 'tech_support', 'detect_stream_url', 'detect_api_url', 'twin_model', 'acoustic_api_url', 'camera_streams', 'stream_gateway', 'oss_access_key_id', 'oss_access_key_secret', 'oss_bucket', 'oss_endpoint', 'oss_cdn_domain'] as $key) {
             if (array_key_exists($key, $input)) {
                 $data[$key] = trim((string)$input[$key]);
             }

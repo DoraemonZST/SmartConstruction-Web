@@ -17,6 +17,8 @@ class SiteConfig
         'tech_support' => '',
         // 画面检测模块视频流地址（默认 MJPEG 流，可在站点管理页自定义）
         'detect_stream_url' => 'http://127.0.0.1:8080/stream',
+        // 画面检测 YOLO 检测服务 API 基础地址（画面检测页从此拉取 MJPEG 视频流 + 实时检测结果）
+        'detect_api_url' => 'http://127.0.0.1:5000',
         // 数字孪生平台模型文件 URL（.glb/.gltf，由数字孪生平台页设置菜单上传）
         'twin_model' => '',
         // 空鼓声学检测音频切片提交接口地址（接口后续对接，默认留空）
