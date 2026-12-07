@@ -1077,8 +1077,9 @@
 
   /* ===================== 画面检测模块页 =====================
    * 视频源：YOLO 检测服务 MJPEG 流（{detect_api_url}/video）
-   * 检测数据：轮询 YOLO API（{detect_api_url}/api/detect，1.5 秒/次）
+   * 状态数据：每 0.5 秒轮询 YOLO 状态 API（{detect_api_url}/api/status），latest_result 驱动检测提示
    * 视频自适应满屏（object-fit: contain），保留旋转/镜像/复位控制
+   * 右侧「空鼓检测提示」面板无提示时整体隐藏（视频自动占满），有提示时出现
    */
   function initDetect() {
     var stage = document.querySelector('.detect-stage');
@@ -1150,11 +1151,12 @@
       });
     }
 
-    // 4) YOLO 检测服务轮询（1.5 秒/次）
+    // 4) YOLO 状态 API 轮询（0.5 秒/次），latest_result 驱动检测提示
     var statusDot = $('detectStatusDot');
     var statusText = $('detectStatusText');
     var list = $('detectAlertList');
     var emptyEl = $('detectAlertEmpty');
+    var sidebar = document.querySelector('.detect-sidebar');
     var lastFrameId = -1;      // 防重复推送
     var lastIssueTime = 0;     // 连续空鼓报告节流（3s 内不重复记录）
 
@@ -1174,6 +1176,7 @@
         (item.time ? '<div class="detect-alert-time">' + esc(item.time) + '</div>' : '');
       list.appendChild(el);
       if (list.children.length > 50) list.removeChild(list.firstElementChild); // 保留最近 50 条
+      updateSidebar();
       if (!silent) {
         IssueStore.add({
           source: '画面检测',
@@ -1185,58 +1188,66 @@
     }
     window.pushDetectAlert = pushDetectAlert;
 
-    function pollYolo() {
-      fetch(apiUrl + '/api/detect').then(function (res) {
+    /** 右侧「空鼓检测提示」面板：无提示时整体隐藏（视频自动占满），有提示时出现 */
+    function updateSidebar() {
+      if (!sidebar || !list) return;
+      sidebar.style.display = list.querySelectorAll('.detect-alert').length > 0 ? '' : 'none';
+    }
+    updateSidebar();
+
+    function pollStatus() {
+      fetch(apiUrl + '/api/status').then(function (res) {
         return res.json();
       }).then(function (data) {
         if (!data) { setStatus('off', '检测服务未返回数据'); return; }
-        setStatus('on', '检测服务已连接 · ' + (data.frame_id || 0) + ' 帧');
+        var r = data.latest_result || null;
+        setStatus('on', (data.running ? '检测服务已连接' : '检测服务已连接 · 检测未运行') + (r ? ' · ' + (r.frame_id || 0) + ' 帧' : ''));
 
         // 新帧 + 检测到空鼓 → 推送提示弹窗 + 汇入问题记录
-        if (data.frame_id !== lastFrameId && data.has_hollow) {
-          lastFrameId = data.frame_id;
-          var count = data.hollow_count || 0;
-          var ratioPct = data.total_hollow_ratio_pct || '0%';
-          var detections = data.detections || [];
-          // 用本轮最大面积 + 首个坐标作为概要
-          var maxArea = 0, firstX = 0, firstY = 0;
-          if (detections.length > 0) {
-            maxArea = detections[0].area || 0;
-            firstX = detections[0].x || 0;
-            firstY = detections[0].y || 0;
-          }
-          for (var i = 1; i < detections.length; i++) {
-            if ((detections[i].area || 0) > maxArea) {
-              maxArea = detections[i].area || 0;
-              firstX = detections[i].x || 0;
-              firstY = detections[i].y || 0;
+        if (r && r.frame_id !== lastFrameId) {
+          lastFrameId = r.frame_id;
+          if (r.has_hollow) {
+            var count = r.hollow_count || 0;
+            var ratioPct = r.total_hollow_ratio_pct || '0%';
+            var detections = r.detections || [];
+            // 用本轮最大面积 + 首个坐标作为概要
+            var maxArea = 0, firstX = 0, firstY = 0;
+            if (detections.length > 0) {
+              maxArea = detections[0].area || 0;
+              firstX = detections[0].x || 0;
+              firstY = detections[0].y || 0;
             }
+            for (var i = 1; i < detections.length; i++) {
+              if ((detections[i].area || 0) > maxArea) {
+                maxArea = detections[i].area || 0;
+                firstX = detections[i].x || 0;
+                firstY = detections[i].y || 0;
+              }
+            }
+
+            var now = Date.now();
+            var silent = (now - lastIssueTime) < 3000; // 3 秒内不重复记录到问题仓库
+            if (!silent) lastIssueTime = now;
+
+            pushDetectAlert({
+              size: count + ' 处空鼓（总面积 ' + ratioPct + '，最大 ' + Math.round(maxArea) + ' px²）',
+              position: '坐标 (' + Math.round(firstX) + ', ' + Math.round(firstY) + ')',
+              time: new Date().toLocaleTimeString('zh-CN')
+            }, silent);
+
+            // 全屏告警闪烁（空鼓检测到时的视觉强调）
+            if (stage) { stage.classList.add('alert-flash'); setTimeout(function () { stage.classList.remove('alert-flash'); }, 600); }
           }
-
-          var now = Date.now();
-          var silent = (now - lastIssueTime) < 3000; // 3 秒内不重复记录到问题仓库
-          if (!silent) lastIssueTime = now;
-
-          pushDetectAlert({
-            size: count + ' 处空鼓（总面积 ' + ratioPct + '，最大 ' + Math.round(maxArea) + ' px²）',
-            position: '坐标 (' + Math.round(firstX) + ', ' + Math.round(firstY) + ')',
-            time: new Date().toLocaleTimeString('zh-CN')
-          }, silent);
-
-          // 全屏告警闪烁（空鼓检测到时的视觉强调）
-          if (stage) { stage.classList.add('alert-flash'); setTimeout(function () { stage.classList.remove('alert-flash'); }, 600); }
-        } else if (data.frame_id !== lastFrameId) {
-          lastFrameId = data.frame_id;
         }
       }).catch(function () {
         setStatus('off', '检测服务连接失败');
       });
     }
 
-    // 启动轮询前先尝试一次连接
+    // 启动轮询前先尝试一次连接（每 0.5 秒请求一次状态）
     setStatus('off', '检测服务未连接');
-    pollYolo();
-    setInterval(pollYolo, 1500);
+    pollStatus();
+    setInterval(pollStatus, 500);
 
     // 清空提示列表
     var clearBtn = $('detectClearBtn');
@@ -1244,6 +1255,7 @@
       clearBtn.addEventListener('click', function () {
         list.querySelectorAll('.detect-alert').forEach(function (n) { n.remove(); });
         if (emptyEl) emptyEl.style.display = '';
+        updateSidebar();
       });
     }
 

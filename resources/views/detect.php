@@ -4,7 +4,7 @@
  * 左侧：YOLO 实时视频画面（MJPEG，从 detect_api_url 拉取，默认 http://127.0.0.1:5000，站点管理可自定义）
  *       左下角设置按钮：旋转 / 镜像 / 复位
  *       视频画面自动占满舞台，实时拉伸适配
- * 右侧：空鼓检测提示弹窗（JS 轮询 YOLO API 自动推送）
+ * 右侧：空鼓检测提示弹窗（每 0.5 秒轮询 {detect_api_url}/api/status 自动推送；无提示时面板整体隐藏，视频自动占满）
  */
 $detectApiUrl = SiteConfig::get('detect_api_url', 'http://127.0.0.1:5000');
 ?>

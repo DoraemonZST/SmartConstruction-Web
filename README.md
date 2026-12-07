@@ -202,6 +202,12 @@ D:\phpstudy_pro\Extensions\php\php8.2.9nts\php.exe -S 0.0.0.0:8000 -t public pub
 
 每次功能变更后在此追加版本记录。
 
+### Ver0.0.7（2026-12-07）
+
+- **画面检测页对接 YOLO 状态 API**：改为每 0.5 秒轮询 `{接口地址}/api/status`，用 `latest_result` 实时驱动右侧「空鼓检测提示」弹出提示（含空鼓处数 / 面积占比 / 坐标位置），替代原 1.5 秒 `/api/detect` 轮询。
+- **空鼓检测提示面板自动显隐**：无检测提示时整个面板隐藏、视频画面自动占满；出现提示或点「清空」后按内容自动显示 / 隐藏。
+- **YOLO 检测服务（`e:/dev/yolo`）新增 CORS 跨域支持**（`Access-Control-Allow-Origin` 等响应头），修复浏览器跨域轮询 `api/status` / `api/detect` 被拦截的问题，需重启识别软件生效。
+
 ### Ver0.0.6（2026-12-07）
 
 - **画面检测页对接 YOLO 检测服务**（按 `api_doc.md`）：实时画面播放 MJPEG 视频流（`{接口地址}/video`），每 1.5 秒轮询 `{接口地址}/api/detect` 获取检测结果，检测告警 3 秒节流写入「问题导出」问题记录。
